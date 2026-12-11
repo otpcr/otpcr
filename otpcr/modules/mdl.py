@@ -8,9 +8,6 @@ import datetime
 import time
 
 
-from typing import Dict
-
-
 from otpcr.defines import Fleet, Log, Message, Repeater, Time
 
 
@@ -96,7 +93,7 @@ def getnr(nme):
     "return number of cases."
     for key in oorzaken:
         if nme.lower() in key.lower():
-            return int(oorzaken.get(key))
+            return int(oorzaken.get(key) or 0)
     return 0
 
 
@@ -385,9 +382,9 @@ aantal = """
          """.split(";") # noqa: SIM905
 
 
-oorzaak: Dict[str, int] = {}
+oorzaak = {}
 oorzaak.update(zip([x.strip() for x in oor], [int(x.strip()) for x in aantal]))
-oorzaken: Dict[str, int] = {}
+oorzaken = {}
 
 
 def boot():

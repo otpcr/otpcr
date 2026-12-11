@@ -11,7 +11,7 @@ import threading
 import time
 
 
-from otpcr.defines import Fleet, Log, Main, Object, Task
+from otpcr.defines import Fleet, Log, Main, Object, Threads
 
 
 logger = Log(__name__)
@@ -81,7 +81,7 @@ class UDP(Object):
 
     def start(self):
         "start UDP listener."
-        Task.start(self.loop)
+        Threads.start(self.loop)
 
     @classmethod
     def toudp(cls, host, port, txt):

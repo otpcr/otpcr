@@ -33,18 +33,60 @@ classifiers=[
 [tool.setuptools]
 packages = [
     'otpcr',
-    'otpcr.mirrors',
+    'otpcr.minimal',
     'otpcr.modules',
-    'otpcr.network',
-    'otpcr.network._static',
-    'otpcr.network._images',
-    'otpcr.network.pdf'
+    'otpcr.monitor',
+    'otpcr.monitor._static',
+    'otpcr.monitor._images',
+    'otpcr.monitor.pdf'
 ]
 include-package-data = true
 
 
 [tool.setuptools.package-data]
-"otpcr.network"         = ["*"]
-"otpcr.network._images" = ["*"]
-"otpcr.network._static" = ["*"]
-"otpcr.network.pdf"     = ["*"]
+"otpcr.monitor"         = ["*"]
+"otpcr.monitor._images" = ["*"]
+"otpcr.monitor._static" = ["*"]
+"otpcr.monitor.pdf"     = ["*"]
+
+
+[tool.pylint]
+reports.score = false
+
+
+[tool.pylint.MASTER]
+init-hook = 'import os, sys; sys.path.append(os.getcwd())'
+
+
+[tool.pylint."messages control"]
+disable = [
+    'R',
+    'broad-exception-caught',
+    'import-outside-toplevel',
+    'line-too-long',
+    'relative-beyond-top-level',
+    'too-many-nested-blocks',
+    'wrong-import-position'
+]
+
+
+[tool.ruff.lint]
+preview = true
+ignore = [
+    'DTZ',
+    'deprecated-import',
+    'blind-except',
+    'invalid-all-format',
+    'mutable-class-default',
+    'non-pep585-annotation',
+    'non-pep604-annotation-union',
+    'unsorted-imports',
+    'verbose-log-message'
+]
+
+
+[tool.mypy]
+disable_error_code = [
+    'annotation-unchecked',
+    'var-annotated'
+]

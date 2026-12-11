@@ -1,8 +1,6 @@
 # This file is placed in the Public Domain.
-# -*- coding: utf-8 -*-
 #
 # pylint: disable=C,I,R
-# ruff: noqa: E402, E501
 
 
 "Since 4 March 2019."
@@ -34,8 +32,8 @@ project = NAME
 author = 'Bart Thate <bthate@dds.nl>'
 project_copyright = "Public Domain"
 master_doc = 'index'
-version = '%s' % VERSION
-release = '%s' % VERSION
+version = f'{VERSION}'
+release = f'{VERSION}'
 language = 'en'
 today = ''
 today_fmt = '%B %d, %Y'
@@ -68,7 +66,7 @@ html_title = "Since 4 March 2019."
 html_style = 'genocide.css'
 html_static_path = ["_static", "_static/genocide.css", "files/sitemap.xml"]
 html_css_files = ["genocide.css",]
-html_short_title = "%s %s" % (NAME, VERSION)
+html_short_title = f"{NAME} {VERSION}"
 html_theme = "alabaster"
 html_theme_options = {
     'logo': 'skull3.png',
@@ -90,7 +88,7 @@ html_show_sourcelink = False
 html_show_sphinx = False
 html_show_copyright = False
 html_copy_source = False
-html_use_opensearch = 'http://%s.github.io/' % NAME
+html_use_opensearch = f'http://{NAME}.github.io/'
 html_file_suffix = '.html'
 htmlhelp_basename = 'testdoc'
 

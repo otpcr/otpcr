@@ -275,15 +275,6 @@ class Utils:
     "useful functions"
 
     @staticmethod
-    def clsname(obj):
-        "class name of an object."
-        if isinstance(obj, type):
-            return obj.__name__
-        if "__self__" in dir(obj):
-            return obj.__self__.__class__.__name__
-        return obj.__class__.__name__
-
-    @staticmethod
     def home(name):
         "return home working directory."
         return x(f"~/.{name}")

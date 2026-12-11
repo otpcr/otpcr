@@ -120,15 +120,15 @@ class Kernel(Boot):
         "restore console."
         import termios
         try:
-            old = termios.tcgetattr(sys.stdin.fileno())
+            oldie = termios.tcgetattr(sys.stdin.fileno())
         except termios.error:
-            old = None
+            oldie = None
         try:
             cls.wrapped(func, *args)
         except (KeyboardInterrupt, EOFError):
             pass
-        if old and old[0]:
-            termios.tcsetattr(sys.stdin.fileno(), termios.TCSADRAIN, old)
+        if oldie and oldie[0]:
+            termios.tcsetattr(sys.stdin.fileno(), termios.TCSADRAIN, oldie)
         if dofinal:
             dofinal()
 
