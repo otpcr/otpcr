@@ -1,0 +1,13 @@
+# This file is placed in the Public Domain.
+# doctest: +ELLIPSIS
+
+
+"plugins"
+
+
+>>> from otpcr.command import Commands
+>>> cmd = Commands.cmd
+
+
+>>> cmd("wsd")
+['...']

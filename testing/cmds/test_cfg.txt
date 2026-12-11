@@ -1,0 +1,20 @@
+# This file is placed in the Public Domain.
+# doctest: +ELLIPSIS
+
+
+"configuration"
+
+>>> from otpcr.defines import Commands
+>>> cmd = Commands.cmd
+
+
+>>> cmd("cfg")
+['cfg <main,irc,rss>']
+
+
+>>> cmd("cfg main")
+['level="warning" name="otpcr" path="mods,extra"']
+
+
+>>> cmd("cfg rss")
+['polltime=300']

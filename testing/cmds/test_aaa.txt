@@ -1,0 +1,20 @@
+# This file is placed in the Public Domain.
+
+
+"precursor"
+
+
+>>> import os, shutil, sys
+>>> sys.path.insert(0, os.getcwd())
+>>> from otpcr.defines import Boot, Commands, Main, Workdir
+>>> from otpcr.utility import e 
+>>> cmd = Commands.cmd
+>>> Main.path = "mods,extra"
+>>> Workdir.wdr  = ".test"
+>>> if e(".test"): shutil.rmtree(".test")
+>>> Boot.configure()
+>>> Commands.scanner()
+>>> cmd("log txt1")
+['ok']
+>>> cmd("rss http://hnrss.org/newest")
+['ok']

@@ -1,0 +1,22 @@
+# This file is placed in the Public Domain.
+# doctest: +ELLIPSIS
+
+
+"plugins"
+
+
+>>> from otpcr.defines import Client, Commands
+>>> cmd = Commands.cmd
+
+
+>>> cmd("flt")
+['no clients']
+
+
+>>> clt = Client()
+>>> cmd("flt")
+['Client']
+
+
+>>> cmd("flt 0")
+['<otpcr.display.Client object at ...']

@@ -1,0 +1,25 @@
+# This file is placed in the Public Domain.
+# doctest: +ELLIPSIS
+
+
+"plugins"
+
+
+>>> from otpcr.command import Commands
+>>> cmd = Commands.cmd
+
+
+>>> cmd("log test")
+['ok']
+
+
+>>> cmd("fie")
+['log,rss']
+
+
+>>> cmd("fie test")
+['no attributes']
+
+
+>>> cmd("fie log")
+['txt']

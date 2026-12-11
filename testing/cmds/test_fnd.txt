@@ -1,0 +1,18 @@
+# This file is placed in the Public Domain.
+# doctest: +ELLIPSIS
+
+
+"plugins"
+
+
+>>> from otpcr.defines import Boot, Commands
+>>> cmd = Commands.cmd
+
+
+>>> cmd("fnd")
+['log,rss']
+
+
+>>> res = cmd("fnd log")
+>>> res[0]
+'0 txt="txt1" ...'
