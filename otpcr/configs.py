@@ -1,30 +1,44 @@
 # This file is placed in the Public Domain.
 
 
-"configurations"
+"one config to rule them all"
 
 
-from .objects import Object
-from .utility import Utils
+from .objects import Methods
 
 
-class MainConfig(type):
+class Config(type):
+
+    "config meta class"
 
     def __getattr__(cls, key):
         if key in dir(cls):
-            return cls.__getattribute__(cls, key)
+            return super().__getattribute__(key)
         return ""
 
     def __str__(cls):
-        return str(Object.skip(cls.__dict__))
+        return str(Methods.skip(cls))
 
 
-class Main(metaclass=MainConfig):
+class Main(metaclass=Config):
 
-    name = Utils.pkgname(Object)
+    "main config"
+
+    level = ""
+    mods = ""
+    name = Methods.pkgname(Config)
+    otxt = ""
+    path = ""
+
+
+class Cfg(metaclass=Config):
+
+    "inheritable config"
 
 
 def __dir__():
     return (
-        'Main',
+        'Cfg',
+        'Config',
+        'Main'
     )

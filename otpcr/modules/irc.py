@@ -4,44 +4,47 @@
 "internet relay chat"
 
 
-import logging
 import os
 import socket
 import ssl
 import textwrap
-import threading
 import time
 import _thread
 
 
-from otpcr.defines import Base, Broker, Buffered, Commands, Disk
-from otpcr.defines import Main, Message, Object, Thread, Utils
+from queue     import Queue
+from threading import Event, RLock
+
+
+from otpcr.defines import Broker, Buffer, Cfg, Commands, Dicts, Disk, Log
+from otpcr.defines import Main, Message, Methods, Mods, Object, Threads
+
+
+logger = Log(__name__)
 
 
 def init():
+    "initialize irc module."
     irc = IRC()
     irc.start()
     try:
-        irc.events.joined.wait(60.0)
+        irc.msgs.joined.wait(60.0)
     except (KeyboardInterrupt, EOFError):
         _thread.interrupt_main()
-    if irc.events.joined.is_set():
-        logging.warning("%s", Object.fmt(irc.cfg, skip=["ignore", "word"]))
+    if irc.msgs.joined.is_set():
+        logger.info("%s", Dicts.fmt(Methods.todict(irc.cfg), ["nick", "channel", "server", "port"]))
     else:
         irc.stop()
     return irc
 
 
-def shutdown():
-    for name, bot in Broker.like("irc"):
-        bot.stop()
+class Config(Cfg):
 
+    "IRC configuration"
 
-class Config(Base):
-
-    name = Main.name or Utils.pkgname(Commands)
-    channel = f"#{name}"
-    commands = True
+    name = Main.name or Methods.pkgname(Mods)
+    channel = Main.channel or f"#{name}"
+    commands = False
     control = "!"
     ignore = ["PING", "PONG", "PRIVMSG"]
     nick = name
@@ -57,7 +60,9 @@ class Config(Base):
     version = 1
 
 
-class Event(Message):
+class IRCEvent(Message):
+
+    "IRC event"
 
     def __init__(self):
         super().__init__()
@@ -65,16 +70,51 @@ class Event(Message):
         self.arguments = []
         self.command = ""
         self.channel = ""
-        self.gets = {}
         self.nick = ""
         self.origin = ""
         self.rawstr = ""
         self.rest = ""
-        self.sets = {}
         self.text = ""
 
 
+class Events(Object):
+
+    "IRC events."
+
+    def __init__(self):
+        super().__init__()
+        self.authed: Event = Event()
+        self.connected: Event = Event()
+        self.joined: Event = Event()
+        self.logon: Event = Event()
+        self.ready: Event = Event()
+
+
+class State(Object):
+
+    "IRC state"
+
+    def __init__(self):
+        super().__init__()
+        self.error = ""
+        self.host = ""
+        self.keeprunning = False
+        self.last = time.time()
+        self.latest = time.time()
+        self.lastline = ""
+        self.needconnect = False
+        self.nickchange = 0
+        self.nrconnect = 0
+        self.nrerror = 0
+        self.nrsend = 0
+        self.pongcheck = False
+        self.running = Event()
+        self.stopkeep = False
+
+
 class TextWrap(textwrap.TextWrapper):
+
+    "wrap text into IRC protocol"
 
     def __init__(self):
         super().__init__()
@@ -89,37 +129,22 @@ class TextWrap(textwrap.TextWrapper):
 wrapper = TextWrap()
 
 
-class IRC(Buffered):
+class IRC(Buffer):
+
+    "IYC client"
 
     def __init__(self):
-        Buffered.__init__(self)
+        Buffer.__init__(self)
         self.buffer = []
         self.cfg = Config()
         self.channels = []
-        self.events = Base()
-        self.events.authed = threading.Event()
-        self.events.connected = threading.Event()
-        self.events.joined = threading.Event()
-        self.events.logon = threading.Event()
-        self.events.ready = threading.Event()
-        self.lock = threading.RLock()
+        self.msgs = Events()
+        self.lock = RLock()
         self.noflood = True
+        self.queue = Queue()
         self.silent = False
         self.sock = None
-        self.state = Base()
-        self.state.error = ""
-        self.state.keeprunning = False
-        self.state.last = time.time()
-        self.state.lastline = ""
-        self.state.nickchange = 0
-        self.state.nrconnect = 0
-        self.state.nrerror = 0
-        self.state.nrsend = 0
-        self.state.pongcheck = False
-        self.state.running = threading.Event()
-        self.state.sleep = self.cfg.sleep
-        self.state.stopkeep = False
-        self.zelf = ""
+        self.state = State()
         self.register("903", cb_h903)
         self.register("904", cb_h903)
         self.register("AUTHENTICATE", cb_auth)
@@ -130,19 +155,22 @@ class IRC(Buffered):
         self.register("PRIVMSG", cb_privmsg)
         self.register("QUIT", cb_quit)
         self.register("366", cb_ready)
+        self.zelf = ""
 
     def announce(self, text):
+        "announce test on all joined channels."
         for channel in self.channels:
             self.say(channel, text)
 
     def connect(self, server, port=6667):
+        "connect to irc server."
         self.state.nrconnect += 1
-        self.events.connected.clear()
-        self.events.joined.clear()
+        self.msgs.connected.clear()
+        self.msgs.joined.clear()
         if self.cfg.word or self.cfg.word:
-            logging.debug("using SASL")
+            logger.debug("using SASL")
             self.cfg.sasl = True
-            self.cfg.port = "6697"
+            self.cfg.port = 6697
             ctx = ssl.SSLContext(ssl.PROTOCOL_TLS)
             ctx.options |= ssl.OP_NO_TLSv1 | ssl.OP_NO_TLSv1_1
             ctx.minimum_version = ssl.TLSVersion.TLSv1_2
@@ -152,44 +180,50 @@ class IRC(Buffered):
             self.direct("CAP LS 302")
         else:
             addr = socket.getaddrinfo(server, port, socket.AF_INET)[-1][-1]
-            addr = tuple(addr[:2])
-            self.sock = socket.create_connection(addr)
-            self.events.authed.set()
+            host, port = addr[:2]
+            addr2 = (str(host), int(port))
+            self.sock = socket.create_connection(addr2)
+            self.msgs.authed.set()
         if self.sock:
             os.set_inheritable(self.sock.fileno(), True)
             self.sock.setblocking(True)
             self.sock.settimeout(180.0)
-            self.events.connected.set()
-            logging.debug(
-                          "connected %s:%s channel %s",
-                          self.cfg.server,
-                          self.cfg.port,
-                          self.cfg.channel
-                         )
+            self.msgs.connected.set()
+            logger.debug(
+                      "connected %s:%s channel %s",
+                      self.cfg.server,
+                      self.cfg.port,
+                      self.cfg.channel
+                     )
             return True
         return False
 
     def direct(self, txt):
+        "write directly on the socket with a 2 sec interval."
         with self.lock:
             time.sleep(2.0)
             self.raw(txt)
 
     def disconnect(self):
+        "disconnect from server."
         try:
-            self.sock.shutdown(2)
+            if self.sock:
+                self.sock.shutdown(2)
         except (ssl.SSLError, OSError, BrokenPipeError):
             pass
 
-    def display(self, event):
-        if len(event.result) > 3:
-            self.say(event.channel, "command would flood")
+    def display(self, msg):
+        "display results of an msg."
+        if len(msg.result) > 3:
+            self.say(msg.channel, "command would flood")
             return
-        for txt in event.result:
+        for txt in msg.result:
             for text in wrapper.wrap(txt):
-                self.dosay(event.channel, text)
-        event.ready()
+                self.dosay(msg.channel, text)
+        msg.ready()
 
     def docommand(self, cmd, *args):
+        "basic commands."
         with self.lock:
             if not args:
                 self.raw(cmd)
@@ -200,105 +234,113 @@ class IRC(Buffered):
                 self.raw(f"{cmd.upper()} {args[0]} :{txt}")
             elif len(args) >= 3:
                 txt = " ".join(args[2:])
-                self.raw("{cmd.upper()} {args[0]} {args[1]} :{txt}")
+                self.raw(f"{cmd.upper()} {args[0]} {args[1]} :{txt}")
             if (time.time() - self.state.last) < 5.0:
                 time.sleep(5.0)
             self.state.last = time.time()
 
-    def doconnect(self, server, nck, port=6667):
-        while 1:
+    def doconnect(self):
+        "loop until connected."
+        while True:
             try:
-                if self.connect(server, port):
+                if self.connect(self.cfg.server, self.cfg.port):
                     self.logon(self.cfg.server, self.cfg.nick)
-                    self.events.joined.wait(45.0)
-                    if not self.events.joined.is_set():
+                    self.msgs.joined.wait(45.0)
+                    if not self.msgs.joined.is_set():
                         self.disconnect()
-                        self.events.joined.set()
+                        self.msgs.joined.set()
                         continue
                     break
             except (KeyboardInterrupt, EOFError):
                 _thread.interrupt_main()
             except (
-                    socket.error,
-                    socket.timeout,
+                    TimeoutError,
                     ssl.SSLError,
                     OSError,
                     ConnectionResetError
                    ) as ex:
-                self.events.joined.set()
+                self.msgs.joined.set()
                 self.state.error = str(ex)
-                logging.debug("%s", str(type(ex)) + " " + str(ex))
+                logger.debug("%s", str(type(ex)) + " " + str(ex))
             time.sleep(self.cfg.sleep)
 
     def dosay(self, channel, text):
-        self.events.joined.wait()
+        "sanitize before sending text to a channel."
+        self.msgs.joined.wait()
         txt = str(text).replace("\n", "")
         txt = txt.replace("  ", " ")
         self.docommand("PRIVMSG", channel, txt)
+        del txt
 
-    def event(self, txt):
-        evt = self.parsing(txt)
-        cmd = evt.command
+    def msg(self, txt):
+        "parse text into an msg."
+        msg = self.parsing(txt)
+        cmd = msg.command
         if cmd == "PING":
             self.state.pongcheck = True
-            self.docommand("PONG", evt.text or "")
+            self.docommand("PONG", msg.text or "")
         elif cmd == "PONG":
             self.state.pongcheck = False
         if cmd == "001":
             self.state.needconnect = False
             if self.cfg.servermodes:
                 self.docommand(f"MODE {self.cfg.nick} {self.cfg.servermodes}")
-            self.zelf = evt.args[-1]
+            self.zelf = msg.args[-1]
         elif cmd == "376":
             self.joinall()
         elif cmd == "002":
-            self.state.host = evt.args[2][:-1]
+            self.state.host = msg.args[2][:-1]
         elif cmd == "366":
             self.state.error = ""
-            self.events.joined.set()
+            self.msgs.joined.set()
         elif cmd == "433":
             self.state.error = txt
             self.state.nickchange += 1
             nck = self.cfg.nick + ("_" * self.state.nickchange)
             self.docommand("NICK", nck)
-        return evt
+        return msg
 
     def joinall(self):
+        "join all chennels."
         for channel in self.channels:
             self.docommand("JOIN", channel)
 
     def keep(self):
-        while not self.stopped.is_set():
+        "keep alive loop."
+        while self.running.is_set():
             if self.state.stopkeep:
                 self.state.stopkeep = False
                 break
-            self.events.connected.wait()
-            self.events.authed.wait()
+            self.msgs.connected.wait()
+            self.msgs.authed.wait()
             self.state.keeprunning = True
             self.state.latest = time.time()
-            for x in range(self.cfg.sleep*10):
+            for _x in range(self.cfg.sleep*10):
                 time.sleep(0.1)
-                if self.stopped.is_set():
+                if not self.running.is_set():
                     break
             self.docommand("PING", self.cfg.server)
             if self.state.pongcheck:
                 self.restart()
 
     def logon(self, server, nck):
-        self.events.connected.wait()
-        self.events.authed.wait()
+        "log onto the irc network."
+        self.msgs.connected.wait()
+        self.msgs.authed.wait()
         self.direct(f"NICK {nck}")
         self.direct(f"USER {nck} {server} {server} {nck}")
 
-    def oput(self, event):
-        self.oqueue.put_nowait(event)
+    def oput(self, msg):
+        "put msg onto output queue."
+        self.oqueue.put_nowait(msg)
 
     def parsing(self, txt):
+        "parse text into an msg."
         rawstr = str(txt)
         rawstr = rawstr.replace("\u0001", "")
         rawstr = rawstr.replace("\001", "")
         self.rlog(txt)
-        obj = Event()
+        obj = IRCEvent()
         obj.args = []
         obj.rawstr = rawstr
         obj.command = ""
@@ -340,6 +382,40 @@ class IRC(Buffered):
             obj.channel = todo
         else:
             obj.channel = obj.nick
+        return self.post(obj, rawstr, arguments)
+
+    def poll(self):
+        "poll on the socket for an msg."
+        self.msgs.connected.wait()
+        if not self.buffer:
+            try:
+                self.some()
+            except BlockingIOError as ex:
+                time.sleep(1.0)
+                return self.msg(str(ex))
+            except (
+                TimeoutError,
+                OSError,
+                ssl.SSLError,
+                ssl.SSLZeroReturnError,
+                ConnectionResetError,
+                BrokenPipeError,
+            ) as ex:
+                self.state.nrerror += 1
+                self.state.error = str(type(ex)) + " " + str(ex)
+                logger.debug(self.state.error)
+                self.state.pongcheck = True
+                self.stop()
+                return None
+        try:
+            txt = self.buffer.pop(0)
+        except IndexError:
+            txt = ""
+        self.put(self.msg(txt))
+        return None
+
+    def post(self, obj, rawstr, arguments):
+        "post parsing."
         if not obj.text:
             obj.text = rawstr.split(":", 2)[-1]
         if not obj.text and len(arguments) == 1:
@@ -349,40 +425,13 @@ class IRC(Buffered):
             obj.args = splitted[1:]
         if obj.args:
             obj.rest = " ".join(obj.args)
-        obj.orig = object.__repr__(self)
+        obj.orig = repr(self)
         obj.text = obj.text.strip()
         obj.kind = obj.command
         return obj
 
-    def poll(self):
-        self.events.connected.wait()
-        if not self.buffer:
-            try:
-                self.some()
-            except BlockingIOError as ex:
-                time.sleep(1.0)
-                return self.event(str(ex))
-            except (
-                OSError,
-                socket.timeout,
-                ssl.SSLError,
-                ssl.SSLZeroReturnError,
-                ConnectionResetError,
-                BrokenPipeError,
-            ) as ex:
-                self.state.nrerror += 1
-                self.state.error = str(type(ex)) + " " + str(ex)
-                logging.debug(self.state.error)
-                self.state.pongcheck = True
-                self.stop()
-                return None
-        try:
-            txt = self.buffer.pop(0)
-        except IndexError:
-            txt = ""
-        return self.event(txt)
-
     def raw(self, text):
+        "raw output to the server."
         text = text.rstrip()
         self.rlog(text)
         text = text[:500]
@@ -392,15 +441,15 @@ class IRC(Buffered):
             try:
                 self.sock.send(text)
             except (
+                TimeoutError,
                 OSError,
                 ssl.SSLError,
                 ssl.SSLZeroReturnError,
                 ConnectionResetError,
                 BrokenPipeError,
-                socket.timeout,
             ) as ex:
-                logging.debug("%s", str(type(ex)) + " " + str(ex))
-                self.events.joined.set()
+                logger.debug("%s", str(type(ex)) + " " + str(ex))
+                self.msgs.joined.set()
                 self.state.nrerror += 1
                 self.state.error = str(ex)
                 self.state.pongcheck = True
@@ -410,35 +459,40 @@ class IRC(Buffered):
         self.state.nrsend += 1
 
     def reconnect(self):
-        logging.debug("reconnecting %s:%s", self.cfg.server, self.cfg.port)
+        "reconnect to server."
+        logger.debug("reconnecting %s:%s", self.cfg.server, self.cfg.port)
         self.disconnect()
-        self.events.connected.clear()
-        self.events.joined.clear()
-        self.doconnect(self.cfg.server, self.cfg.nick, int(self.cfg.port))
+        self.msgs.connected.clear()
+        self.msgs.joined.clear()
+        self.doconnect()
 
     def restart(self):
-        logging.debug("restart")
-        self.events.joined.set()
+        "restart client."
+        logger.debug("restart")
+        self.msgs.joined.set()
         self.state.pongcheck = False
         self.state.keeprunning = False
         self.state.stopkeep = True
         self.stop()
-        Thread.launch(init)
+        Threads.start(init)
 
     def rlog(self, txt):
-        for ign in Config.ignore:
+        "log function that ignore ping/pong/etc."
+        for ign in self.cfg.ignore:
             if ign in str(txt):
                 return
-        logging.debug(txt)
+        logger.debug(txt)
 
     def say(self, channel, text):
-        event = Event()
-        event.channel = channel
-        event.reply(text)
-        self.oput(event)
+        "say text in the channel."
+        msg = IRCEvent()
+        msg.channel = channel
+        msg.reply(text)
+        self.oput(msg)
 
     def some(self):
-        self.events.connected.wait()
+        "read some text from the socket."
+        self.msgs.connected.wait()
         if not self.sock:
             return
         inbytes = self.sock.recv(512)
@@ -451,117 +505,140 @@ class IRC(Buffered):
             self.buffer.append(line)
         self.state.lastline = splitted[-1]
 
-    def start(self, daemon=True):
-        Disk.read(self.cfg, "irc", "config")
+    def start(self, **kwargs):
+        "start client."
+        cfg = Disk.read("irc", "config") or {}
+        Methods.update(self.cfg, cfg)
         if self.cfg.channel not in self.channels:
             self.channels.append(self.cfg.channel)
-        self.events.ready.clear()
-        self.events.connected.clear()
-        self.events.joined.clear()
-        Buffered.start(self)
+        self.msgs.connected.clear()
+        self.msgs.joined.clear()
+        self.msgs.ready.clear()
+        Buffer.start(self)
         if not self.state.keeprunning:
-            Thread.launch(self.keep, daemon=daemon)
-        Thread.launch(
-            self.doconnect,
-            self.cfg.server or "localhost",
-            self.cfg.nick,
-            int(self.cfg.port) or 6667,
-            daemon=daemon
-        )
+            Threads.start(self.keep, **kwargs)
+        Threads.start(self.doconnect, **kwargs)
 
     def stop(self):
+        "stop client."
         self.state.stopkeep = True
-        super().stop()
+        Buffer.stop(self)
 
     def wait(self):
+        "wait for client to join."
         try:
-            self.events.ready.wait()
+            self.msgs.ready.wait()
         except (KeyboardInterrupt, EOFError):
             _thread.interrupt_main()
 
 
-def cb_auth(evt):
-    bot = Broker.get(evt.orig)
+def cb_auth(msg):
+    "authorisation callback."
+    bot = Broker.get(msg.orig)
     bot.docommand(f"AUTHENTICATE {bot.cfg.word}")
 
 
-def cb_cap(evt):
-    bot = Broker.get(evt.orig)
-    if (bot.cfg.word or bot.cfg.word and "ACK" in evt.arguments):
+def cb_cap(msg):
+    "capabilities callback."
+    bot = Broker.get(msg.orig)
+    if (bot.cfg.word or bot.cfg.word and "ACK" in msg.arguments):
         bot.direct("AUTHENTICATE PLAIN")
     else:
         bot.direct("CAP REQ :sasl")
 
 
-def cb_error(evt):
-    bot = Broker.get(evt.orig)
+def cb_error(msg):
+    "error callback."
+    bot = Broker.get(msg.orig)
     bot.state.nrerror += 1
-    bot.state.error = evt.text
-    logging.debug(Object.fmt(evt))
+    bot.state.error = msg.text
+    logger.debug(Dicts.fmt(msg))
 
 
-def cb_h903(evt):
-    bot = Broker.get(evt.orig)
+def cb_h903(msg):
+    "end capabilities callback."
+    bot = Broker.get(msg.orig)
     bot.direct("CAP END")
-    bot.events.authed.set()
+    bot.msgs.authed.set()
 
 
-def cb_h904(evt):
-    bot = Broker.get(evt.orig)
+def cb_h904(msg):
+    "end capabilities callback."
+    bot = Broker.get(msg.orig)
     bot.direct("CAP END")
-    bot.events.authed.set()
+    bot.msgs.authed.set()
 
 
-def cb_kill(evt):
-    pass
+def cb_kill(msg):
+    "kill callback."
 
 
-def cb_log(evt):
-    pass
+def cb_log(msg):
+    "log callbacl."
 
 
-def cb_ready(evt):
-    bot = Broker.get(evt.orig)
-    bot.events.ready.set()
+def cb_ready(msg):
+    "ready callback."
+    bot = Broker.get(msg.orig)
+    bot.msgs.ready.set()
 
 
-def cb_001(evt):
-    bot = Broker.get(evt.orig)
-    bot.events.logon.set()
+def cb_001(msg):
+    "greeting callback."
+    bot = Broker.get(msg.orig)
+    bot.msgs.logon.set()
 
 
-def cb_notice(evt):
-    bot = Broker.get(evt.orig)
-    if evt.text.startswith("VERSION"):
-        name = Config.name.upper()
-        ver = Config.version
+def cb_notice(msg):
+    "notice callback."
+    bot = Broker.get(msg.orig)
+    if msg.text.startswith("VERSION"):
+        name = bot.cfg.name.upper()
+        ver = bot.cfg.version
         user = bot.cfg.username
         txt = f"\001VERSION {name} {ver} - {user}\001"
-        bot.docommand("NOTICE", evt.channel, txt)
+        bot.docommand("NOTICE", msg.channel, txt)
 
 
-def cb_privmsg(evt):
-    bot = Broker.get(evt.orig)
+def cb_privmsg(msg):
+    "privmsg callback."
+    bot = Broker.get(msg.orig)
     if not bot.cfg.commands:
         return
-    if evt.text:
-        if evt.text[0] == bot.cfg.control:
-            evt.text = evt.text[1:]
-        elif evt.text.startswith(f"{bot.cfg.nick}:"):
-            evt.text = evt.text[len(bot.cfg.nick) + 1:]
+    if msg.text:
+        if msg.text[0] == bot.cfg.control:
+            msg.text = msg.text[1:]
+        elif msg.text.startswith(f"{bot.cfg.nick}:"):
+            msg.text = msg.text[len(bot.cfg.nick) + 1:]
         else:
             return
-        if evt.text:
-            evt.text = evt.text[0].lower() + evt.text[1:]
-        if evt.text:
-            name = evt.text and evt.text.split()[0]
-            Thread.launch(Commands.command, evt, name=name)
+        if msg.text:
+            msg.text = msg.text[0].lower() + msg.text[1:]
+        if msg.text:
+            kwargs = {"name": msg.text and msg.text.split()[0]}
+            Threads.start(Commands.command, msg, **kwargs)
 
 
-def cb_quit(evt):
-    bot = Broker.get(evt.orig)
-    logging.debug("quit from %s", bot.cfg.server)
+def cb_quit(msg):
+    "qiot callback."
+    bot = Broker.get(msg.orig)
+    logger.debug("quit from %s", bot.cfg.server)
     bot.state.nrerror += 1
-    bot.state.error = evt.text
-    if evt.orig and evt.orig in bot.zelf:
+    bot.state.error = msg.text
+    if msg.orig and msg.orig in bot.zelf:
         bot.stop()
+
+
+def pwd(msg):
+    "generate sasl password."
+    if len(msg.args) != 2:
+        msg.iface("<nick> <password>")
+        return
+    import base64
+    arg1 = msg.args[0]
+    arg2 = msg.args[1]
+    txt = f"\x00{arg1}\x00{arg2}"
+    enc = txt.encode("ascii")
+    base = base64.b64encode(enc)
+    dcd = base.decode("ascii")
+    msg.reply(dcd)

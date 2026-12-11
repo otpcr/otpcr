@@ -6,25 +6,14 @@
 
 class Broker:
 
+    "map repr(obj) to obj"
+
     objects = {}
 
     @classmethod
     def add(cls, obj):
         "add object to the broker, key is repr(obj)."
         cls.objects[repr(obj)] = obj
-
-    @classmethod
-    def announce(cls, txt):
-        "announce text on all objects with an announce method."
-        for obj in cls.objs("announce"):
-            obj.announce(txt)
-
-    @classmethod
-    def display(cls, evt):
-        "print results."
-        bot = cls.get(evt.orig)
-        if bot:
-            bot.display(evt)
 
     @classmethod
     def get(cls, origin):
@@ -37,11 +26,11 @@ class Broker:
         return repr(obj) in cls.objects
 
     @classmethod
-    def like(cls, txt):
+    def like(cls, text):
         "all keys with a substring in their key."
         for orig in cls.objects:
-            if txt in orig.split()[0]:
-                yield orig, cls.get(orig)
+            if text in orig.split()[0]:
+                yield (orig, cls.get(orig))
 
     @classmethod
     def objs(cls, attr):
@@ -51,12 +40,31 @@ class Broker:
                 yield obj
 
     @classmethod
-    def shutdown(cls):
-        for client in cls.objs("stop"):
-            client.stop()
+    def remove(cls, obj):
+        "remove object."
+        del cls.objects[repr(obj)]
+
+
+class Fleet:
+
+    "collection of clients"
+
+    @staticmethod
+    def announce(text):
+        "announce text on all clients."
+        for obj in Broker.objs("announce"):
+            obj.announce(text)
+
+    @staticmethod
+    def display(msg):
+        "display results."
+        bot = Broker.get(msg.orig)
+        if bot:
+            bot.display(msg)
 
 
 def __dir__():
     return (
         'Broker',
+        'Fleet'
     )

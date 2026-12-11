@@ -1,24 +1,27 @@
 # This file is placed in the Public Domain.
 
 
-"log text"
+"text logging"
 
 
-from otpcr.defines import Base, Disk
+from otpcr.defines import Object
+from otpcr.defines import Disk
 
 
-class Log(Base):
+class Log(Object):
+
+    "log item"
 
     def __init__(self):
         super().__init__()
         self.txt = ''
 
 
-def log(event):
-    if not event.rest:
-        event.reply("log <txt>")
+def log(msg):
+    "log text."
+    if len(msg.args) == 0:
+        msg.iface("<txt>")
         return
-    obj = Log()
-    obj.txt = event.rest
-    Disk.write(obj)
-    event.reply("ok")
+    dct = {"txt": msg.rest}
+    Disk.write(dct, Disk.ident(Log))
+    msg.ok()

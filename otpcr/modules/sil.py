@@ -7,19 +7,21 @@
 from otpcr.defines import Broker
 
 
-def sil(event):
-    bot = Broker.get(event.orig)
+def lou(msg):
+    "disable silent mode."
+    bot = Broker.get(msg.orig)
     if not bot:
-        event.reply("no bot in fleet.")
-        return
-    bot.silent = True
-    event.reply("ok")
-
-
-def lou(event):
-    bot = Broker.get(event.orig)
-    if not bot:
-        event.reply("no bot in fleet.")
+        msg.reply("no bot in fleet.")
         return
     bot.silent = False
-    event.reply("ok")
+    msg.ok()
+
+
+def sil(msg):
+    "enable silent mode."
+    bot = Broker.get(msg.orig)
+    if not bot:
+        msg.reply("no bot in fleet.")
+        return
+    bot.silent = True
+    msg.ok()

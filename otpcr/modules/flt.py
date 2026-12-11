@@ -1,22 +1,26 @@
 # This file is placed in the Public Domain.
 
 
-"show running clients"
+"locate objects"
 
 
-from otpcr.defines import Broker, Object
+from otpcr.defines import Broker, Methods
 
 
-def flt(event):
+def flt(msg):
+    "list of running clients."
+    try:
+        index = int(msg.args[0])
+    except (IndexError, ValueError):
+        index = None
     clts = list(Broker.objs("announce"))
     if not clts:
-        event.reply("no bots")
+        msg.reply("no clients")
         return
-    if event.args:
-        index = int(event.args[0])
-        if index < len(clts):
-            event.reply(str(clts[index]))
-        else:
-            event.reply("no matching client.")
+    if index is None:
+        msg.reply(' | '.join([Methods.fqn(o).split(".")[-1] for o in clts]))
         return
-    event.reply(' | '.join([Object.fqn(o).split(".")[-1] for o in clts]))
+    if index < len(clts):
+        msg.reply(str(clts[index]))
+    else:
+        msg.reply("no matching client.")

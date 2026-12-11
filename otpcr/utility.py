@@ -1,39 +1,207 @@
 # This file is placed in the Public Domain.
+# pylint: disable=unused-import
+# ruff: noqa: F401
 
 
 "usefulness"
 
 
-import datetime
-import inspect
-import logging
 import os
-import pathlib
 import time
+import uuid
+
+
+from datetime  import datetime
+from pathlib   import Path
+from queue     import Queue
+from threading import Event, RLock, Thread
+
+
+from logging.handlers import TimedRotatingFileHandler
+from logging          import basicConfig, Formatter, StreamHandler
+from logging          import getLogger as Log
 
 
 a = os.path.abspath
 d = os.path.dirname
 e = os.path.exists
+f = os.path.isfile
+i = os.path.isdir
 j = os.path.join
+n = os.path.normpath
+x = os.path.expanduser
+
+
+logger = Log(__name__)
+
+
+class Format(Formatter):
+
+    "logging format"
+
+    disable = False
+    size = 4
+
+    def format(self, record):
+        "logging formatter."
+        if not Format.disable:
+            record.module = record.module.upper()
+            record.module = record.module[:Format.size]
+        return Formatter.format(self, record)
+
+
+class Logging:
+
+    "log"
+
+    datefmt = "%H:%M:%S"
+    format = "%(module)-3s %(message)s"
+    formats = "%(message)s"
+
+    @classmethod
+    def configure(cls):
+        "configure logging."
+        from .configs import Main
+        Main.level = Main.level or "warning"
+        cls.size(len(Main.name))
+        cls.level(Main.level)
+
+    @classmethod
+    def enable(cls, path, log):
+        "enabke module logger."
+        formatter = Format(Logging.format, Logging.datefmt)
+        filehandler = TimedRotatingFileHandler(path, 'midnight')
+        filehandler.setFormatter(formatter)
+        if log.handlers:
+            for handler in log.handlers:
+                log.removeHandler(handler)
+        log.addHandler(filehandler)
+        log.propagate = False
+        log.setLevel("DEBUG")
+
+    @classmethod
+    def level(cls, loglevel):
+        "set log level."
+        formatter = Format(cls.format, cls.datefmt)
+        stream = StreamHandler()
+        stream.setFormatter(formatter)
+        try:
+            basicConfig(
+                level=loglevel.upper(),
+                handlers=[stream],
+                force=True
+            )
+        except ValueError:
+            pass
+
+    @classmethod
+    def size(cls, nrchars):
+        "set text size."
+        index = cls.format.find("-")+1
+        newformat = cls.format[:index]
+        newformat += str(nrchars)
+        newformat += cls.format[index+1:]
+        cls.format = newformat
+
+
+class MD5:
+
+    "module md5sum"
+
+    coremd5 = None
+
+    @classmethod
+    def check(cls, md5s):
+        "check for md5sums in a given path."
+        ok = True
+        if not __spec__:
+            return ok
+        path = d(str(__spec__.origin))
+        if not e(path):
+            return False
+        for pth in os.listdir(path):
+            if pth.startswith("__") or not pth.endswith(".py") or "statics" in pth:
+                continue
+            name = pth[:-3]
+            modpath = j(path, pth)
+            if md5s and cls.md5(modpath) != md5s.get(name):
+                logger.warning("mismatch %s", name)
+                ok = False
+        return ok
+
+    @classmethod
+    def core(cls):
+        "calculate md5 of the statics module."
+        try:
+            from . import statics
+        except (ModuleNotFoundError, ImportError, SyntaxError):
+            return ""
+        txt = Utils.source(statics)
+        if txt:
+            cls.coremd5 = cls.source(txt)[:7].upper()
+        return cls.coremd5
+
+    @classmethod
+    def createmd5(cls, path, data):
+        "create md5s for file in a directory."
+        for pth in os.listdir(path):
+            if pth.startswith("__") or not pth.endswith(".py") or "statics" in pth:
+                continue
+            name = pth[:-3]
+            data[name] = cls.md5(j(path, pth))
+
+    @classmethod
+    def md5(cls, path):
+        "calculate md5sum of a file."
+        if not e(path):
+            return ""
+        import hashlib
+        md5s = hashlib.md5()
+        with open(path, "r", encoding="utf-8") as file:
+            md5s.update(file.read().encode("utf-8"))
+        return str(md5s.hexdigest())
+
+    @classmethod
+    def source(cls, src):
+        "determine md5 of source code."
+        import hashlib
+        md5 = hashlib.md5()
+        md5.update(src.encode("utf-8"))
+        return str(md5.hexdigest())
 
 
 class Time:
 
-    starttime = time.time()
+    "time related utilities"
 
-    @staticmethod
-    def date(daystr):
+    starttime = time.time()
+    times = (
+        "%a, %d %b %Y %H:%M:%S %z",
+        "%a, %d %b %Y %H:%M:%S",
+        "%a, %d %b %Y %T %z",
+        "%a, %d %b %Y %T",
+        "%Y-%m-%d %H:%M:%S",
+        "%Y-%m-%d %H:%M",
+        "%Y-%m-%d %H:%M:%S",
+        "%Y-%m-%d",
+        "%d-%m-%Y",
+        "%d-%m",
+        "%m-%d"
+    )
+
+    @classmethod
+    def date(cls, daystr):
         "date from string."
         daystr = daystr.encode('utf-8', 'replace').decode("utf-8")
-        for fmat in TIMES:
+        for fmat in cls.times:
             try:
                 return time.mktime(time.strptime(daystr, fmat))
             except ValueError:
                 pass
+        return None
 
-    @staticmethod
-    def elapsed(seconds, short=True):
+    @classmethod
+    def elapsed(cls, seconds, short=True):
         "seconds to string."
         txt = ""
         nsec = float(seconds)
@@ -73,8 +241,8 @@ class Time:
         txt = txt.strip()
         return txt
 
-    @staticmethod
-    def extract(daystr):
+    @classmethod
+    def extract(cls, daystr):
         "extract date/time from string."
         daystr = str(daystr)
         res = None
@@ -84,220 +252,104 @@ class Time:
                     return int(word[1:]) + time.time()
                 except (ValueError, IndexError):
                     continue
-            res = Time.date(word.strip())
+            res = cls.date(word.strip())
             if not res:
-                date = datetime.date.fromtimestamp(time.time())
+                date = datetime.fromtimestamp(time.time(), tz=None).date()
                 word = f"{date.year}-{date.month}-{date.day}" + " " + word
-                res = Time.date(word.strip())
+                res = cls.date(word.strip())
             if res:
                 break
         return res
 
-    @staticmethod
-    def fntime(daystr):
-        "time from path."
-        datestr = " ".join(daystr.split(os.sep)[-2:])
-        datestr = datestr.replace("_", " ")
-        if "." in datestr:
-            datestr, rest = datestr.rsplit(".", 1)
-        else:
-            rest = ""
-        timd = time.mktime(time.strptime(datestr, "%Y-%m-%d %H:%M:%S"))
-        if rest:
-            timd += float("." + rest)
-        return float(timd)
-
-    @staticmethod
-    def today():
-        "start of the day."
-        return str(datetime.datetime.today()).split()[0]
+    @classmethod
+    def timed(cls, datestr):
+        "return time from string."
+        tme = cls.date(datestr)
+        if not tme:
+            tme = time.time()
+        return tme
 
 
 class Utils:
 
-    @staticmethod
-    def cdir(path):
-        "create directory."
-        if e(path):
-            return
-        pth = pathlib.Path(path)
-        if not e(pth.parent):
-            pth.parent.mkdir(parents=True, exist_ok=True)
-
-    @staticmethod
-    def check(path, md5s):
-        ok = True
-        for pth in os.listdir(path):
-            if pth.startswith("__") or not pth.endswith(".py") or "statics" in pth:
-                continue
-            name = pth[:-3]
-            modpath = j(path, pth)
-            if Utils.md5(modpath) != md5s.get(name):
-                logging.warning("mismatch %s", name)
-                ok = False
-        return ok
+    "useful functions"
 
     @staticmethod
     def clsname(obj):
-        "reutrn classname of an object."
+        "class name of an object."
+        if isinstance(obj, type):
+            return obj.__name__
+        if "__self__" in dir(obj):
+            return obj.__self__.__class__.__name__
         return obj.__class__.__name__
 
     @staticmethod
-    def md5(path):
-        import hashlib
-        md5 = hashlib.md5()
-        with open(path, "r", encoding="utf-8") as file:
-            md5.update(file.read().encode("utf-8"))
-        return str(md5.hexdigest())
+    def home(name):
+        "return home working directory."
+        return x(f"~/.{name}")
 
     @staticmethod
-    def md5dir(path, md5):
-        "create a md5 for a directory."
-        for fnm in os.listdir(path):
-            if not fnm.endswith(".py"):
-                continue
-            mpath = j(path, fnm)
-            with open(mpath, "r", encoding="utf-8") as file:
-                md5.update(file.read().encode("utf-8"))
+    def listdir(path, ignore=""):
+        "list modules in a directory."
+        return [
+            x[:-3] for x in os.listdir(path)
+            if x.endswith(".py") and
+            not x.startswith("__") and
+            x[:-3] not in Utils.spl(ignore)
+        ]
 
     @staticmethod
-    def md5core():
-        try:
-            from . import statics
-        except ModuleNotFoundError:
-            return ""
-        return Utils.md5source(inspect.getsource(statics))[:7].upper()
+    def shortid():
+        "return a shortid."
+        return str(uuid.uuid4())[:8]
 
     @staticmethod
-    def md5source(src):
-        "determine md5 of source code."
-        import hashlib
-        md5 = hashlib.md5()
-        md5.update(src.encode("utf-8"))
-        return str(md5.hexdigest())
+    def source(module):
+        "return the source of a module."
+        if module.__spec__ is None:
+            return None
+        if module.__spec__.loader is None:
+            return None
+        get = getattr(module.__spec__.loader, "get_source", None)
+        if get:
+            return get(module.__name__)
+        return None
 
     @staticmethod
-    def moddir():
-        "return modules directory."
-        return j(os.path.dirname(__spec__.loader.path), "modules")
-
-    @staticmethod
-    def modname(obj):
-        "return package name of an object."
-        return obj.__module__.split(".")[-1]
-
-    @staticmethod
-    def pkgname(obj):
-        "return package name of an object."
-        return obj.__module__.split(".", maxsplit=1)[0]
-
-    @staticmethod
-    def pipxdir(name):
-        "return examples directory."
-        return f"~/.local/share/pipx/venvs/{name}/share/{name}/"
-
-    @staticmethod
-    def spl(txt, ignore=""):
+    def spl(text, ignore=""):
         "list from comma seperated string."
         try:
             ignores = ignore.split(",")
-            result = txt.split(",")
+            result = text.split(",")
         except (TypeError, ValueError):
             result = []
         return [x for x in result if x and x not in ignores]
 
     @staticmethod
-    def where(obj):
-        "path where object is defined."
-        return os.path.dirname(inspect.getfile(obj))
-
-    @staticmethod
-    def wrapped(func):
-        "wrap function in a try/except, silence ctrl-c/ctrl-d."
-        try:
-            func()
-        except (KeyboardInterrupt, EOFError):
-            pass
-
-
-class Format(logging.Formatter):
-
-    disable = False
-    size = 4
-
-    def format(self, record):
-        "logging formatter."
-        if not Format.disable:
-            record.module = record.module.upper()
-            record.module = record.module[:Format.size]
-        return logging.Formatter.format(self, record)
-
-
-class Log:
-
-    datefmt = "%H:%M:%S"
-    format = "%(module)-3s %(message)s"
-
-    @classmethod
-    def level(cls, loglevel):
-        "set log level."
-        formatter = Format(Log.format, Log.datefmt)
-        stream = logging.StreamHandler()
-        stream.setFormatter(formatter)
-        logging.basicConfig(
-            level=loglevel.upper(),
-            handlers=[stream,],
-            force=True
-        )
-
-    @classmethod
-    def size(cls, nr):
-        "set text size."
-        Format.size = nr
-        index = cls.format.find("-")+1
-        newformat = cls.format[:index]
-        newformat += str(nr)
-        newformat += cls.format[index+1:]
-        cls.format = newformat
-
-
-LEVELS = {
-    "notset": logging.NOTSET,
-    "debug": logging.DEBUG,
-    "info": logging.INFO,
-    "warning": logging.WARNING,
-    "error": logging.ERROR,
-    "critical": logging.CRITICAL,
-    "fatal": logging.FATAL
-}
-
-
-TIMES = [
-    "%a, %d %b %Y %H:%M:%S %z",
-    "%a, %d %b %Y %H:%M:%S",
-    "%a, %d %b %Y %T %z",
-    "%a, %d %b %Y %T",
-    "%Y-%m-%d %H:%M:%S",
-    "%Y-%m-%d %H:%M",
-    "%Y-%m-%d %H:%M:%S",
-    "%Y-%m-%d",
-    "%d-%m-%Y",
-    "%d-%m",
-    "%m-%d"
-]
+    def strip(path, nrchar=3):
+        "strip filename from path."
+        return j(*path.split(os.sep)[-nrchar:])
 
 
 def __dir__():
     return (
-        'LEVELS',
-        'TIMES',
+        'Event',
         'Format',
         'Log',
-        'NoDate',
+        'Logging',
+        'Path',
+        'Queue',
+        'RLock',
+        'Thread',
         'Time',
         'Utils',
         'a',
         'd',
+        'datetime',
         'e',
-        'j'
+        'f',
+        'i',
+        'j',
+        'n',
+        'x'
     )

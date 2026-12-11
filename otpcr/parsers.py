@@ -1,36 +1,51 @@
 # This file is placed in the Public Domain.
 
 
-"command line options parsing"
+"parse text for command and arguments"
 
 
-from .objects import Object
-from .objects import Base
+from .objects import Methods
 
 
-class Parse:
+class Parser:
 
-    @staticmethod
-    def parse(obj, text):
-        "parse text for command."
+    "parsing for commands"
+
+    @classmethod
+    def init(cls, obj, text, clean=False):
+        "set default values."
         data = {
             "args": [],
             "cmd": "",
-            "gets": Base(),
+            "gets": {},
             "index": None,
             "init": "",
+            "mod": "",
             "opts": "",
             "otxt": text,
             "rest": "",
-            "silent": Base(),
-            "sets": Base(),
+            "silent": {},
+            "sets": {},
             "text": text
         }
         for k, v in data.items():
-            setattr(obj, k, getattr(obj, k, v) or v)
+            if not clean:
+                setattr(obj, k, data.get(k, v) or v)
+            else:
+                setattr(obj, k, v)
+
+    @classmethod
+    def parse(cls, obj, text=None, clean=False):
+        "parse text for command and arguments."
+        if text is None:
+            text = obj.text
+        cls.init(obj, text, clean)
         args = []
         nr = -1
         for spli in text.split():
+            if spli.startswith("--"):
+                obj.opts += f",{spli[2:]}"
+                continue
             if spli.startswith("-"):
                 try:
                     obj.index = int(spli[1:])
@@ -39,16 +54,16 @@ class Parse:
                 continue
             if "-=" in spli:
                 key, value = spli.split("-=", maxsplit=1)
-                Object.typed(obj.silent, key, value)
-                Object.typed(obj.gets, key, value)
+                Methods.typed(obj.silent, key, value)
+                Methods.typed(obj.gets, key, value)
                 continue
             if "==" in spli:
                 key, value = spli.split("==", maxsplit=1)
-                Object.typed(obj.gets, key, value)
+                Methods.typed(obj.gets, key, value)
                 continue
             if "=" in spli:
                 key, value = spli.split("=", maxsplit=1)
-                Object.typed(obj.sets, key, value)
+                Methods.typed(obj.sets, key, value)
                 continue
             nr += 1
             if nr == 0:
@@ -57,15 +72,15 @@ class Parse:
             args.append(spli)
         if args:
             obj.args = args
-            obj.text = obj.cmd or ""
             obj.rest = " ".join(obj.args)
             obj.text = obj.cmd + " " + obj.rest
-        else:
-            obj.text = obj.cmd or ""
-        Object.notset(obj, obj.sets)
+        if "v" in obj.opts:
+            obj.verbose = True
+        if "t" in obj.opts:
+            obj.threaded = True
 
 
 def __dir__():
     return (
-        'Parse',
+        'Parser',
     )

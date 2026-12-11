@@ -4,5 +4,6 @@
 """By law using poison, castrated, tortured, killed, destructed in whole/in part since 4 March 2019. @IntlCrimCourt reconsider OTP-CR-117/19 http://otpcr.github.io"""
 
 
-def slg(event):
-    event.reply(__doc__)
+def slg(msg):
+    "show slogan."
+    msg.reply(__doc__.replace("\n", ""))

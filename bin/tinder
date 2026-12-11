@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 # This file is placed in the Public Domain.
+# pylint: disable=C0103
 
 
 "stress test"
 
 
 import os
-import queue
 import shutil
 import sys
 import threading
@@ -16,166 +16,144 @@ import time
 sys.path.insert(0, os.getcwd())
 
 
-from otpcr.defines import Boot, Client, Commands, Main, Message, Object
-from otpcr.defines import Mods, Parse, Thread, Time, Utils, Workdir
+from otpcr.defines import Boot, Client, Commands, Dicts, Main, Message, Parser
+from otpcr.defines import Mods, Pool, Threads, Time, Workdir
+from otpcr.utility import e
 
 
-e = os.path.exists
-
-
-Main.debug = True
-Main.other = True
-Main.wdr = ".test"
-Main.user = True
-
-
-Workdir.wdr = Main.wdr
-
-
-events = queue.Queue()
+Main.wait = True
+Workdir.wdr = ".test"
 
 
 class CLI(Client):
 
+    "Command Line Interface"
+
     def __init__(self):
-        super().__init__()
+        Client.__init__(self)
         self.register("command", Commands.command)
 
     def raw(self, text):
+        "write to console."
         if Main.verbose:
             print(text.encode('utf-8', 'replace').decode("utf-8"))
             sys.stdout.flush()
 
 
-class Clients:
+class Kernel(Boot):
 
-    clients = []
-    lock = threading.RLock()
-    nrcpu = 1
-    last = 0
+    "teh kernal"
 
-    @classmethod
-    def add(cls, client):
-        cls.clients.append(client)
+    messages = []
+    nrevents = 0
+    starttime = time.time()
 
     @classmethod
-    def init(cls, nrcpu, client):
-        with cls.lock:
-            cls.nrcpu = nrcpu
-            for _x in range(Clients.nrcpu):
-                clt = client()
-                clt.start()
-                cls.add(clt)
+    def boot(cls):
+        "at start."
+        cls.configure()
+        Mods.dir("mods", "mods")
+        Mods.dir("extra", "extra")
+        Commands.table()
+        if e(Workdir.wdr):
+            shutil.rmtree(Workdir.wdr)
+        if Main.threaded:
+            Pool.nrcpu = os.cpu_count()
+        else:
+            Pool.nrcpu = 1
+        Pool.init(Pool.nrcpu, CLI)
 
     @classmethod
-    def put(cls, *args):
-        with cls.lock:
-            if cls.last >= cls.nrcpu-1:
-                cls.last = 0
-            cls.clients[cls.last].put(*args)
-            cls.last += 1
+    def collect(cls):
+        "wait for all messages."
+        for message in cls.messages:
+            message.wait()
 
     @classmethod
-    def shutdown(cls):
-        for client in cls.clients:
-            client.wait()
-        for client in cls.clients:
-            client.stop()
+    def final(cls):
+        "finalizer."
+        if not Main.verbose:
+            return
+        total = Kernel.nrevents
+        endtime = time.time()
+        lap = Time.elapsed(endtime-Kernel.starttime)
+        percall = (endtime-Kernel.starttime)/total
+        print(f"{Dicts.fmt(vars(Main), skip='otxt,txt')}")
+        print(f"nrcpu: {Pool.nrcpu} events: {total}")
+        print(f"total: {lap} nrs: {Kernel.nrevents} call: {percall}")
+        print(threading.enumerate())
 
+    @classmethod
+    def launch(cls):
+        "launch commands."
+        nrs = Main.index or 1
+        thrs = []
+        for _x in range(nrs):
+            thrs.append(Threads.start(cls.payload, pre))
+        for thr in thrs:
+            thr.join()
+        thrs = []
+        for _x in range(nrs):
+            thrs.append(Threads.start(cls.payload, examples))
+        for thr in thrs:
+            thr.join()
+        thrs = []
+        for _x in range(nrs):
+            thrs.append(Threads.start(cls.payload, post))
+        for thr in thrs:
+            thr.join()
 
-def check(opts):
-    "check for command line options."
-    for arg in sys.argv:
-        if not arg.startswith("-"):
-            continue
-        for opt in opts:
-            if opt in arg:
-                return True
-    return False
+    @classmethod
+    def payload(cls, todo):
+        "payload to run."
+        for cmd, example in todo.items():
+            for ex in example:
+                Kernel.nrevents += 1
+                evt = Message()
+                evt.kind = "command"
+                evt.text = f"{cmd} {ex}"
+                Pool.put(evt)
+                cls.messages.append(evt)
 
-
-def consume():
-    while True:
-        event = events.get()
-        event.wait()
-        events.task_done()
-
-
-def payload(todo):
-    for cmd, example in todo.items():
-        for ex in example:
-            evt = Message()
-            evt.kind = "command"
-            evt.text = f"{cmd} {ex}"
-            Clients.put(evt)
-            events.put(evt)
+    @classmethod
+    def wrap(cls, func, *args, dofinal=None):
+        "restore console."
+        import termios
+        try:
+            old = termios.tcgetattr(sys.stdin.fileno())
+        except termios.error:
+            old = None
+        try:
+            cls.wrapped(func, *args)
+        except (KeyboardInterrupt, EOFError):
+            pass
+        if old and old[0]:
+            termios.tcsetattr(sys.stdin.fileno(), termios.TCSADRAIN, old)
+        if dofinal:
+            dofinal()
 
 
 def main():
-    if not check('p') and e(Main.wdr):
-        shutil.rmtree(Main.wdr)
-    Main.user = True
-    if check("v"):
-        Main.verbose = True
-    if check("t"):
-        Main.threaded = True
-    Parse.parse(Main, " ".join(sys.argv[1:]))
-    Mods.add("modules", Utils.moddir())
-    Mods.add("mods", "mods")
-    Mods.add("other", "other")
-    Commands.table()
-    if Main.threaded:
-        Clients.init(os.cpu_count(), CLI)
-    else:
-        Clients.init(1, CLI)
-    starttime = time.time()
-    nrs = Main.index or 1
-    thrs = []
-    for _x in range(nrs):
-        thrs.append(Thread.launch(payload, pre))
-    for thr in thrs:
-        thr.join()
-    thrs = []
-    for _x in range(nrs):
-        thrs.append(Thread.launch(payload, examples))
-    for thr in thrs:
-        thr.join()
-    thrs = []
-    for _x in range(nrs):
-        thrs.append(Thread.launch(payload, post))
-    for thr in thrs:
-        thr.join()
-    nrevents = events.qsize()
-    # Thread.launch(consume)
-    # events.join()
-    Clients.shutdown()
-    endtime = time.time()
-    lap = Time.elapsed(endtime-starttime)
-    percall = (endtime-starttime)/nrevents
-    nrs = events.qsize()
-    if Main.verbose:
-        print(f"{Object.fmt(Main, skip='otxt,txt')}")
-        print(f"cores: {Clients.nrcpu} events: {nrs}")
-        print(f"total: {lap} nrs: {nrevents} call: %.6fs" % percall)
-        print(threading.enumerate())
+    "main code."
+    Parser.parse(Main, " ".join(sys.argv[1:]))
+    Kernel.boot()
+    Kernel.launch()
+    Kernel.collect()
+    Kernel.shutdown()
 
 
 examples = {
     "cmd": [""],
     "dis": [""],
-    "dne": ["", "bla"],
-    "dpl": ["hnrss title,link", ""],
+    "dpl": ["", "tittle.link"],
     "eml": ["", "root@localhost"],
-    "exp": [""],
-    "fie": ["", "log", "todo"],
     "flt": ["", "0"],
-    "fnd": ["", "log", "rss", "config", "todo", 'timers'],
+    "fnd": ["", "log", "rss", "todo"],
+    "fie": ["", "log", "rss", "todo"],
     "lou": [""],
-    "man": ["", "otpcr nixtniet@gmail.com Nixt Niet"],
-    "mbx": [""],
-    "mod": [""],
-    "mre": [""],
-    "nme": ["", "hnrss hackernews"],
+    "mbx": ["", "~/25-1-2013"],
+    "man": ["", "nixt nixtniet@gmail.com Nixt Niet"],
+    "nme": ["", "hnrss hn"],
     "now": [""],
     "pth": [""],
     "pwd": ["", "bla mekker"],
@@ -184,36 +162,31 @@ examples = {
     "sil": [""],
     "slg": [""],
     "srv": [""],
-    "thr": [""],
-    "upt": [""],
-    "wsd": [""]
+    "tbl": [""],
+    'thr': [""],
+    'upt': [""],
+    'ver': [""],
 }
 
 
 pre = {
-    "imp": [
-        "",
-        "testing/opml/feeds.opml",
-    ],
     "cfg": [
         '',
         'main',
         'irc',
         'rss',
-        'rst',
-        'udp',
-        'web',
         'main nick=mekker',
         'irc nick=mekker',
         'rss nick=mekker',
-        'rst nick=mekker',
-        'udp nick=mekker',
-        'web nick=mekker'
+    ],
+    "imp": [
+        "",
+        "testing/opml/feeds.opml",
     ],
     "log": ["", "test"],
-    "rss": ["", "http://hnrss.org/newest"],
-    "tdo": ["", "test"],
-    "tmr": ["", "22:00 test"],
+    "rss": ["", "http://hnrss.org/newest", "https://www.icc-cpi.int/rss/records/all"],
+    "tdo": ["", "test2"],
+    "tmr": ["", "22:00 test"]
 }
 
 
@@ -226,4 +199,4 @@ post = {
 
 
 if __name__ == "__main__":
-    Boot.wrap(main)
+    Kernel.wrap(main, dofinal=Kernel.final)

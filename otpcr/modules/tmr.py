@@ -4,59 +4,69 @@
 "timers"
 
 
-import logging
 import random
-import threading
 import time
 
 
-from otpcr.defines import Base, Broker, Disk, Locate, Object, Thread, Time
+from threading import Event, RLock
 
 
-rand = random.SystemRandom()
+from otpcr.defines import Broker, Disk, Locater, Log, Methods
+from otpcr.defines import Object, Threads, Time
+
+
+logger = Log(__name__)
+rand = random.Random()
 
 
 def init():
+    "intialize the timer module."
     TimerLoop.start()
-    logging.warning("%s timers" , len(TimerLoop.timers))
+    logger.info("%s timers" , len(TimerLoop.timers))
 
 
 def shutdown():
+    "shutdown timer module."
     TimerLoop.stop()
 
 
-class Timers(Base):
+class Timers(Object):
 
-    pass
+    "timers holder"
 
 
 class TimerLoop:
 
+    "timer loop"
+
     dosave = False
-    lock = threading.RLock()
+    lock = RLock()
     path = ""
-    running = threading.Event()
-    timers = Timers()
+    running = Event()
+    timers = {}
 
     @classmethod
     def add(cls, tme, orig, channel,  txt):
+        "add a timer."
         with cls.lock:
-            setattr(cls.timers, str(tme), (orig, channel, txt))
+            cls.timers[str(tme)] = (orig, channel, txt)
 
     @classmethod
     def delete(cls, tme):
+        "delete a timer."
         with cls.lock:
-            delattr(cls.timers, str(tme))
+            del cls.timers[str(tme)]
 
     @classmethod
     def loop(cls):
+        "timer loop."
         while cls.running.is_set():
             time.sleep(1.0)
             timed = time.time()
             remove = []
-            for tme, args in Object.items(cls.timers):
+            for tme, args in cls.timers.items():
                 if float(tme) < timed:
-                    Thread.launch(cls.run, args)
+                    Threads.start(cls.run, args)
                     remove.append(tme)
             for tme in remove:
                 cls.dosave = True
@@ -64,6 +74,7 @@ class TimerLoop:
 
     @classmethod
     def run(cls, args):
+        "run a timer."
         orig, channel, txt = args
         for origin, bot in Broker.like(orig):
             if not origin or not bot:
@@ -72,31 +83,34 @@ class TimerLoop:
 
     @classmethod
     def start(cls):
-        cls.path = Locate.first(cls.timers) or Object.ident(cls.timers)
+        "start timers."
+        cls.path = Locater.first("timers", cls.timers)
         cls.running.set()
-        Thread.launch(cls.loop, name="Timers.loop")
+        Threads.start(cls.loop, name="Timers")
 
     @classmethod
     def stop(cls):
+        "stop timers."
         cls.running.clear()
         if cls.timers or cls.dosave:
             Disk.write(cls.timers, cls.path)
 
 
-def tmr(event):
-    if not event.rest:
-        event.reply("tmr <date> <txt>")
+def tmr(msg):
+    "add a timer."
+    if not msg.rest:
+        msg.iface("<date> <txt>")
         return
-    todo = Time.extract(event.rest)
+    todo = Time.extract(msg.rest)
     if not todo:
-        event.reply("can't determine time")
+        msg.reply("can't determine time")
         return
     todo += rand.random()
     if not todo or time.time() > todo:
-        event.reply("already passed given time.")
+        msg.reply("already passed given time.")
         return
     diff = todo - time.time()
-    txt = " ".join(event.args[1:])
-    bot = Broker.get(event.orig)
-    TimerLoop.add(todo, Object.fqn(bot), event.channel, txt)
-    event.ok(Time.elapsed(diff))
+    txt = " ".join(msg.args[1:])
+    bot = Broker.get(msg.orig)
+    TimerLoop.add(todo, Methods.fqn(bot), msg.channel, txt)
+    msg.ok(Time.elapsed(diff))

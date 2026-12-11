@@ -1,74 +1,107 @@
 # This file is placed in the Public Domain.
 
 
-"write your own commands"
+"program your own commands"
 
 
+import inspect
+
+
+from .brokers import Fleet
+from .message import Command
+from .objects import Methods
 from .package import Mods
-from .parsers import Parse
-from .utility import Utils
 
 
 class Commands:
+
+    "command dispatch"
 
     cmds = {}
     names = {}
 
     @classmethod
-    def add(cls, *args):
-        "add functions to commands."
-        for func in args:
-            cls.cmds[func.__name__] = func
-            modname = func.__module__.split(".")[-1]
-            if "__" in modname:
-                continue
-            cls.names[func.__name__] = modname
+    def add(cls, *funcs):
+        "register a command."
+        for func in funcs:
+            name = Methods.funcname(func)
+            cls.cmds[name] = func
 
     @classmethod
-    def command(cls, evt):
+    def cmd(cls, txt):
+        "parse single line to command and run it."
+        msg = Command()
+        msg.text = txt
+        cls.command(msg)
+        return msg.result
+
+    @classmethod
+    def command(cls, msg):
         "command callback."
-        Parse.parse(evt, evt.text)
-        func = cls.get(evt.cmd)
-        if not func:
-            name = cls.names.get(evt.cmd)
-            mod = None
-            if name:
-                mod = Mods.get(name)
-            if mod:
-                cls.scan(mod)
-                func = cls.get(evt.cmd)
+        if not msg.parse():
+            msg.ready()
+            return
+        func = cls.cmds.get(msg.cmd, cls.ondemand(msg.cmd))
         if func:
-            func(evt)
-            evt.display()
-        evt.ready()
+            func(msg)
+            Fleet.display(msg)
+        msg.ready()
 
     @classmethod
-    def commands(cls, ignore=""):
-        "list cpmmands available."
-        return [x for x in cls.names if x not in Utils.spl(ignore)]
+    def list(cls):
+        "scan for a list of all commands."
+        result = []
+        for modname in Mods.list():
+            mod = Mods.get(modname)
+            if not mod:
+                continue
+            result.extend([Methods.funcname(x) for x in cls.scan(mod, True)])
+        return result
 
     @classmethod
-    def get(cls, cmd):
-        "get function for command."
-        return cls.cmds.get(cmd, None)
+    def ondemand(cls, name):
+        "ondemand loading of commands."
+        modname = cls.names.get(name, None)
+        if not modname:
+            return None
+        mod = Mods.get(modname)
+        if not mod:
+            return None
+        cls.scan(mod)
+        return cls.cmds.get(name, None)
 
     @classmethod
-    def scan(cls, module):
-        "scan a module for functions with event as argument."
-        import inspect
-        for key, cmdz in inspect.getmembers(module, inspect.isfunction):
-            if 'event' in inspect.signature(cmdz).parameters:
-                cls.add(cmdz)
+    def scan(cls, mod, skip=False):
+        "scan module for commands."
+        result = []
+        for nme, func in inspect.getmembers(mod, inspect.isfunction):
+            if "cb_" in nme:
+                continue
+            if 'msg' in inspect.signature(func).parameters:
+                if not skip:
+                    cls.add(func)
+                result.append(func)
+        return result
+
+    @classmethod
+    def scanner(cls):
+        "scan all modules."
+        for name in Mods.list():
+            mod = Mods.get(name)
+            if not mod:
+                continue
+            cls.scan(mod)
 
     @classmethod
     def table(cls):
-        "read table,"
+        "read table."
         try:
             from .statics import NAMES
             cls.names.update(NAMES)
-            return True
-        except ImportError:
-            return False
+        except (ImportError, SyntaxError, ValueError):
+            pass
+        if not cls.names:
+            cls.scanner()
 
 
 def __dir__():

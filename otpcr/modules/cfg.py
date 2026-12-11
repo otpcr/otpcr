@@ -4,38 +4,41 @@
 "configuration"
 
 
-from otpcr.defines import Base, Disk, Mods, Object
+from otpcr.defines import Dicts, Disk, Main, Methods, Mods, Parser
 
 
-def cfg(event):
-    "configure."
-    if not event.args:
-        mods = f"{'main,' + Mods.has('Config')}"
-        if mods.endswith(","):
+def cfg(msg):
+    "configure modules."
+    Parser.parse(msg)
+    if not msg.args:
+        mods = "main," + Mods.has('Config')
+        if mods and mods[-1] == ",":
             mods = mods[:-1]
-        event.reply(f"cfg <{mods}>")
+        msg.iface(f"<{mods}>")
         return
-    name = event.args[0]
-    config = Base()
-    Disk.read(config, name, "config")
-    if name != "main" and not config:
+    name = msg.args[0]
+    if name != "main":
         mod = Mods.get(name)
         if not mod:
-            event.reply(f"no {name} module found.")
+            msg.reply(f"no {name} module found.")
             return
         config = getattr(mod, "Config", None)
         if not config:
-            event.reply("no configuration found.")
+            msg.reply(f"no {name} config found.")
             return
-    if not event.sets:
-        event.reply(
-            Object.fmt(
-                config,
-                Object.keys(config),
+    else:
+        config = Main
+    if not msg.sets:
+        msg.reply(
+            Dicts.fmt(
+                vars(config),
+                vars(config).keys(),
                 skip=["word",]
             )
         )
         return
-    Object.edit(config, event.sets)
-    Disk.write(config, name, "config")
-    event.ok()
+    dct = {}
+    Dicts.edit(dct, msg.sets)
+    Methods.update(config, dct)
+    Disk.write(vars(config), name, "config")
+    msg.ok()

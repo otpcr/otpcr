@@ -4,49 +4,39 @@
 "wisdom"
 
 
-import logging
+import random
 
 
-from random import SystemRandom
+from otpcr.defines import Dump, Fleet, Log, Repeater
 
 
-from otpcr.defines import Broker, Disk, Locate, Message, Object, Repeater
-
-
-rand = SystemRandom()
+logger = Log(__name__)
+rand = random.Random()
 
 
 def init():
+    "start wisdom service."
     state.load()
-    event = Message()
-    repeater = Repeater(3600,  wsd, event)
-    repeater.start()
-    logging.warning("%s wise", len(TXTLIST))
+    Repeater.add(3600,  cb_wsd)
+    logger.info("%s wise", len(TXTLIST))
 
 
-class State:
+class State(Dump):
+
+    "stateful rss"
 
     def __init__(self):
         super().__init__()
-        self.fnm = ""
-
-    def dump(self):
-        if not self.fnm:
-            self.fnm = Locate.first(self) or Object.ident(self)
-        Disk.write(self, self.fnm)
-
-    def load(self):
-        Locate.first(self)
+        self.seen = []
 
 
 state = State()
 
 
-def wsd(event):
+def get_msg():
+    "choose message."
     txt = ""
-    if 'seen' not in dir(state):
-        state.seen = []
-    for nrs in range(len(TXTLIST)):
+    for _nrs in range(len(TXTLIST)):
         txt = rand.choice(TXTLIST)
         if txt in state.seen:
             continue
@@ -56,7 +46,17 @@ def wsd(event):
         state.seen = []
         txt = "* reset"
     state.dump()
-    Broker.announce(txt.strip()[2:])
+    return txt.strip()[2:]
+
+
+def cb_wsd():
+    "show a wisdom quote."
+    Fleet.announce(get_msg())
+
+
+def wsd(msg):
+    "show a wisdom quote."
+    msg.reply(get_msg())
 
 
 TXT = """| wijsheid, wijs !
@@ -178,7 +178,7 @@ TXT = """| wijsheid, wijs !
 | moraal roeping
 | haakse als effectief op gedachtenstroom (uitleg van de hemel)
 | de een zijn hemel is de ander zijn hel
-| 'het woord begeleid', nieuw komenden
+| het woord begeleid, nieuw komenden
 | ultra addaptables
 | terminator badjes
 | denk instraal met materiaal (zonder handjes)
@@ -224,7 +224,7 @@ TXT = """| wijsheid, wijs !
 | de overname mensen zeggen er geen last van te hebben
 | topic naming als presence
 | engels/nederlands als vroegtijde dag voorkomers
-| strictly dutch as The Day Preventers
+| strictly dutch as The Day Prmsgers
 | corner bouncing
 | long distance woord over de ruit
 | stiltewens genoemd

@@ -4,136 +4,109 @@
 "in the beginning"
 
 
-import logging
-import os
-import pathlib
-import sys
+import threading
 import time
+import _thread
 
 
-from .command import Commands
+from .brokers import Broker
+from .configs import Main
+from .display import Client
 from .package import Mods
 from .persist import Workdir
-from .threads import Thread
-from .utility import Utils, d, e, j
+from .threads import Errors, Threads
+from .utility import MD5, Event, Log, Logging, Utils
+
+
+logger = Log(__name__)
 
 
 class Boot:
 
-    md5s = {}
+    "at startup"
+
+    running = Event()
+    stopped = Event()
+    core = {}
 
     @classmethod
-    def check(cls):
-        if cls.md5s:
-            Utils.check(d(__spec__.loader.path), cls.md5s)
-        if Mods.md5s:
-            Mods.check()
-
-    @classmethod
-    def daemon(cls, verbose=False, nochdir=False):
-        "run in the background."
-        pid = os.fork()
-        if pid != 0:
-            os._exit(0)
-        os.setsid()
-        pid2 = os.fork()
-        if pid2 != 0:
-            os._exit(0)
-        if not verbose:
-            with open('/dev/null', 'r', encoding="utf-8") as sis:
-                os.dup2(sis.fileno(), sys.stdin.fileno())
-            with open('/dev/null', 'a+', encoding="utf-8") as sos:
-                os.dup2(sos.fileno(), sys.stdout.fileno())
-            with open('/dev/null', 'a+', encoding="utf-8") as ses:
-                os.dup2(ses.fileno(), sys.stderr.fileno())
-        os.umask(0)
-        if not nochdir:
-            os.chdir("/")
-        os.nice(10)
+    def configure(cls):
+        "setup basic variables."
+        Logging.configure()
+        Workdir.configure()
+        Mods.configure()
+        MD5.core()
+        Errors.bork = Main.bork
 
     @classmethod
     def forever(cls):
         "run forever until ctrl-c."
-        while True:
+        cls.running.set()
+        while cls.running.is_set():
             try:
                 time.sleep(0.1)
             except (KeyboardInterrupt, EOFError):
                 break
+        cls.stopped.set()
 
     @classmethod
-    def init(cls, modlist, wait=False):
+    def init(cls):
+        "call init of modules that have an init function."
         thrs = []
-        for name in Utils.spl(modlist):
+        for name in Utils.spl(Main.mods):
             mod = Mods.get(name)
             if not mod or "init" not in dir(mod):
                 continue
-            thrs.append(Thread.launch(mod.init))
-        if thrs and wait:
+            thrs.append(Threads.start(mod.init, name=f"init {name}"))
+        if Main.wait:
             for thr in thrs:
-                try:
-                    thr.join()
-                except (KeyboardInterrupt, EOFError):
-                    return False
-        return True
+                thr.join()
+        return thrs
 
     @classmethod
-    def pidfile(cls, name):
-        "write pidfile."
-        filename = j(Workdir.wdr, f"{name}.pid")
-        if e(filename):
-            os.unlink(filename)
-        path2 = pathlib.Path(filename)
-        path2.parent.mkdir(parents=True, exist_ok=True)
-        with open(filename, "w", encoding="utf-8") as fds:
-            fds.write(str(os.getpid()))
-
-    @classmethod
-    def privileges(cls):
-        "drop privileges."
-        import getpass
-        import pwd
-        pwnam2 = pwd.getpwnam(getpass.getuser())
-        os.setgid(pwnam2.pw_gid)
-        os.setuid(pwnam2.pw_uid)
-
-    @classmethod
-    def scanner(cls):
-        "scan named modules for commands."
-        for name in Utils.spl(Mods.list()):
-            mod = Mods.get(name)
-            if not mod:
-                continue
-            if "configure" in dir(mod):
-                mod.configure()
-            Commands.scan(mod)
+    def shutdown(cls):
+        "call stop on clients."
+        logger.info("shutdown")
+        for client in Broker.objs("wait"):
+            logger.debug("wait %s", client)
+            try:
+                client.wait()
+            except (KeyboardInterrupt, EOFError):
+                pass
+        time.sleep(0.01)
+        for client in Broker.objs("stop"):
+            logger.debug("stop %s", client)
+            try:
+                client.stop()
+            except (KeyboardInterrupt, EOFError):
+                pass
+        time.sleep(0.01)
+        if Main.wait:
+            while True:
+                if len(threading.enumerate()) <= 1:
+                    break
+                time.sleep(0.01)
+        cls.stopped.set()
 
     @classmethod
     def table(cls):
         "read table,"
         try:
             from .statics import CORE
-            cls.md5s.update(CORE)
-            return True
-        except ImportError:
-            return False
+            cls.core.update(CORE)
+        except (ImportError, SyntaxError, ValueError):
+            pass
+        if cls.core:
+            MD5.check(cls.core)
 
     @classmethod
-    def wrap(cls, func, *args):
-        "restore console."
-        import termios
-        old = None
-        try:
-            old = termios.tcgetattr(sys.stdin.fileno())
-        except termios.error:
-            pass
+    def wrapped(cls, func, *args):
+        "wrap function in a try/except, silence ctrl-c/ctrl-d."
         try:
             func(*args)
         except (KeyboardInterrupt, EOFError):
-            pass
-        except Exception as ex:
-            logging.exception(ex)
-        if old:
-            termios.tcsetattr(sys.stdin.fileno(), termios.TCSADRAIN, old)
+            Client.block.set()
+            _thread.interrupt_main()
 
 
 def __dir__():

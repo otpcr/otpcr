@@ -1,110 +1,162 @@
 # This file is placed in the Public Domain.
 
 
-"event handling"
+"message handler"
 
 
-import collections
-import queue
-import threading
+import os
+import _thread
 
 
-from .brokers import Broker
-from .threads import Thread
+from .objects import Methods
+from .threads import Threads
+from .utility import Event, Queue, RLock
 
 
 class Handler:
 
-    def __init__(self):
-        self.cbs = {}
-        self.working = collections.deque()
-        self.queue = queue.Queue()
-        self.stopped = threading.Event()
-        self.done = threading.Event()
+    "keep looping"
 
-    def callback(self, event):
-        "run callback function with event."
-        func = self.cbs.get(event.kind, None)
-        if not func:
-            event.ready()
-            return
-        name = event.text and event.text.split()[0]
-        event._thr = Thread.launch(func, event, name=name)
+    def __init__(self):
+        self.queue = Queue()
+        self.running = Event()
+        self.done = Event()
+
+    def after(self, msg):
+        "called after callback."
+
+    def handle(self, msg):
+        "override this."
 
     def loop(self):
-        "event loop."
-        while not self.stopped.is_set():
-            event = self.queue.get()
-            if event is None:
+        "callback loop."
+        while self.running.is_set():
+            self.poll()
+            msg = self.queue.get()
+            if msg is None:
+                self.queue.task_done()
                 break
-            self.working.append(event)
-            event.orig = repr(self)
-            self.callback(event)
+            msg.orig = repr(self)
+            self.handle(msg)
+            self.after(msg)
+            self.queue.task_done()
         self.done.set()
 
-    def put(self, event):
-        "put event on queue."
-        self.queue.put(event)
+    def poll(self):
+        "create msg and put it on the queue."
+
+    def put(self, msg):
+        "put msg on queue."
+        self.queue.put(msg)
+
+    def start(self, **kwargs):
+        "start callback loop."
+        self.done.clear()
+        self.running.set()
+        Threads.start(self.loop, **kwargs)
+
+    def stop(self):
+        "stop xallback loop."
+        if not self.running.is_set():
+            return
+        self.running.clear()
+        self.queue.put(None)
+        self.done.wait()
+
+    def wait(self):
+        "wait for all msgs to finish."
+        try:
+            self.queue.join()
+        except (KeyboardInterrupt, EOFError):
+            _thread.interrupt_main()
+
+
+class Callbacks(Handler):
+
+    "callback engine"
+
+    def __init__(self):
+        super().__init__()
+        self.cbs = {}
+
+    def handle(self, msg):
+        "run callback function with msg."
+        func = self.cbs.get(msg.kind, None)
+        if not func:
+            msg.ready()
+            return
+        name = msg.text and msg.text.split()[0]
+        msg.thread(Threads.start(func, msg, name=name))
 
     def register(self, kind, callback):
         "register callback."
         self.cbs[kind] = callback
 
-    def start(self, daemon=True):
-        "start event handler loop."
-        self.done.clear()
-        self.stopped.clear()
-        Thread.launch(self.loop, daemon=daemon)
 
-    def stop(self):
-        "stop event handler loop."
-        self.stopped.set()
-        self.queue.put(None)
+class Runner(Handler):
+
+    "run jobs"
+
+    def run(self, *args, **kwargs):
+        "running."
+
+    def loop(self):
+        "loop to handle fetch jobs."
+        while self.running.is_set():
+            job = self.queue.get()
+            if job is None:
+                break
+            self.run(*job)
+        self.done.set()
 
     def wait(self):
-        "wait for all events to finish,"
-        while True:
-            try:
-                # self.done.wait()
-                event = self.working.pop()
-                event.wait()
-            except IndexError:
-                break
+        "skip wait."
 
 
-class Client(Handler):
+class Pool:
 
-    def __init__(self):
-        super().__init__()
-        self.olock = threading.RLock()
-        self.silent = True
-        Broker.add(self)
+    "multiple runners"
 
-    def announce(self, text):
-        "announce text to all channels."
-        if not self.silent:
-            self.raw(text)
+    runners = []
+    lock = RLock()
+    max = os.cpu_count()
+    nrcpu = 1
+    nrlast = 0
 
-    def display(self, event):
-        "display event results."
-        with self.olock:
-            for txt in event.result:
-                self.dosay(event.channel, txt)
+    @classmethod
+    def add(cls, runner):
+        "add a runner."
+        cls.runners.append(runner)
 
-    def dosay(self, channel, text):
-        "say called by display."
-        self.say(channel, text)
+    @classmethod
+    def busy(cls):
+        "see if pool is busy."
+        return any(runner.queue.qsize() for runner in cls.runners)
 
-    def raw(self, text):
-        "raw output."
+    @classmethod
+    def init(cls, nrs, clz):
+        "initialze a number of runners."
+        cls.nrcpu = nrs
+        for nr in range(nrs):
+            runner = clz()
+            runner.start(name=f"{Methods.clsname(runner)}{nr}")
+            cls.add(runner)
 
-    def say(self, channel, text):
-        "say text in channel."
-        self.raw(text)
+    @classmethod
+    def put(cls, *args):
+        "push job to a runner."
+        with cls.lock:
+            if cls.nrlast-1 >= len(cls.runners)-1:
+                cls.nrlast = 0
+            clt = cls.runners[cls.nrlast-1]
+            clt.put(*args)
+            cls.nrlast += 1
 
 
 def __dir__():
     return (
-        'Client',
-        'Handler'
+        'Callbacks',
+        'Handler',
+        'Pool',
+        'Runner'
     )

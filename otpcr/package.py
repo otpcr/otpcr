@@ -4,122 +4,114 @@
 "module management"
 
 
-import importlib.util
-import logging
 import os
 
 
-from .utility import Utils, e, j
+from .configs import Main
+from .objects import Methods
+from .persist import Workdir
+from .utility import MD5, Log, Utils, e, j, n
+
+
+logger = Log(__name__)
 
 
 class Mods:
 
+    "modules"
+
     dirs = {}
     md5s = {}
-    modules = {}
+    mods = {}
 
     @classmethod
-    def add(cls, name, path):
-        "add modules directory."
-        cls.dirs[name] = path
+    def configure(cls):
+        "configure modules."
+        cls.dir("mods", Workdir.moddir())
+        cls.dir(f"{Main.name}.minimal", cls.moddir("minimal"))
+        cls.dir(f"{Main.name}.modules", cls.moddir())
+        if Main.path:
+            for pth in Utils.spl(Main.path):
+                pth = n(pth)
+                pkgname = pth.rsplit(os.sep, maxsplit=1)[-1]
+                cls.dir(pkgname, pth)
 
     @classmethod
-    def all(cls):
-        "return all modules."
-        return cls.iter(cls.list())
+    def dir(cls, pkgname, path):
+        "add module/path."
+        cls.dirs[pkgname] = path
 
     @classmethod
-    def check(cls):
-        ok = True
-        for path in cls.dirs.values():
-            if not Utils.check(path, cls.md5s):
-                ok = False
-        return ok
-
-    @classmethod
-    def get(cls, name):
+    def get(cls, name, force=False):
         "return module from cache or import module."
         for pkgname, path in cls.dirs.items():
             modname = f"{pkgname}.{name}"
-            mod = cls.modules.get(modname, None)
-            if not mod:
-                fnm = j(path, name + ".py")
-                if not e(fnm):
-                    continue
-                if cls.md5s:
-                    md5 = Utils.md5(fnm)
-                    if md5 != cls.md5s.get(name):
-                        logging.warning("mismatch %s", modname)
-                mod = cls.importer(modname, fnm)
-            return mod
+            mod = cls.mods.get(modname, None)
+            if mod:
+                return mod
+            fnm = j(path, name + ".py")
+            if not e(fnm):
+                continue
+            if not force and cls.md5s:
+                md5 = MD5.md5(fnm)
+                md5s = cls.md5s.get(name)
+                if md5s and md5 != md5s:
+                    logger.info("mismatch %s", name)
+            return cls.importer(modname, fnm)
+        return None
 
     @classmethod
     def has(cls, attr):
-        "return list of modules containing an attribute."
+        "return comma seperated string of module names containing an attribute."
         result = []
-        for mod in cls.modules.values():
+        for modname in cls.list():
+            mod = cls.get(modname)
+            if not mod:
+                continue
             if not getattr(mod, attr, False):
                 continue
             result.append(mod.__name__.split(".")[-1])
         return ",".join(result)
 
     @classmethod
-    def iter(cls, mods="", ignore=""):
-        "loop over modules."
-        for name in Utils.spl(mods, ignore):
-            mod = cls.get(name)
-            if mod:
-                yield name, mod
-
-    @classmethod
-    def list(cls, ignore=""):
-        "comma seperated list of available modules."
-        mods = []
-        for pkgname, path in cls.dirs.items():
-            if not e(path):
-                continue
-            mods.extend([
-                x[:-3] for x in os.listdir(path)
-                if x.endswith(".py") and
-                not x.startswith("__") and
-                x[:-3] not in Utils.spl(ignore)
-            ])
-        return ",".join(sorted(set(mods)))
-
-    @classmethod
     def importer(cls, name, pth=""):
         "import module by path."
+        import importlib.util
         spec = importlib.util.spec_from_file_location(name, pth)
-        cls.modules[name] = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(cls.modules[name])
-        return cls.modules[name]
+        if not spec or not spec.loader:
+            return None
+        cls.mods[name] = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.mods[name])
+        return cls.mods[name]
 
     @classmethod
-    def path(cls, name):
-        "return existing paths."
-        for pkgname, path in cls.dirs.items():
-            pth = j(path, name + ".py")
-            if e(pth):
-                return pth
+    def list(cls, skip=""):
+        "list of available modules."
+        mods = []
+        for name, path in cls.dirs.items():
+            if name in skip:
+                continue
+            if not e(path):
+                continue
+            mods.extend(Utils.listdir(path))
+        return sorted(set(mods))
 
     @classmethod
-    def pkg(cls, *packages):
-        "register packages their directories."
-        for package in packages:
-            cls.add(package.__path__[0], package.__name__)
+    def moddir(cls, name="modules"):
+        "return package modules path."
+        return j(Methods.where(Mods), name)
 
     @classmethod
     def table(cls):
-        "read table,"
+        "read table."
         try:
-            from .statics import MD5
-            Mods.md5s.update(MD5)
-            return True
-        except ImportError:
-            return False
+            from .statics import MODULES
+            cls.md5s.update(MODULES)
+        except (ImportError, SyntaxError, ValueError):
+            pass
 
 
 def __dir__():
     return (
-        'Mods'
+        'Mods',
     )

@@ -4,17 +4,16 @@
 "a clean namespace"
 
 
-import datetime
+import inspect
 import types
 
 
-from .utility import j
+from .utility import d
 
 
-class Base:
+class Object:
 
-    def __init__(self, *args, **kwargs):
-        Object.construct(self, *args, **kwargs)
+    "inheritence without the methods"
 
     def __contains__(self, key):
         return key in dir(self)
@@ -38,84 +37,54 @@ class Base:
         return str(self.__dict__)
 
 
-class Object:
+class Data(Object):
 
-    @staticmethod
-    def clear(obj):
-        "remove all items from the object."
-        obj.__dict__.clear()
+    "defaulting to string"
 
-    @staticmethod
-    def cls(obj):
-        "return class name of an object."
-        return Object.fqn(obj).split(".")[-1]
+    def __getattr__(self, key):
+        if key in dir(self):
+            return self.__getattribute__(key)
+        return ""
 
-    @staticmethod
-    def construct(obj, *args, **kwargs):
-        "object contructor."
-        if args:
-            val = args[0]
-            if isinstance(val, zip):
-                Object.update(obj, dict(val))
-            elif isinstance(val, dict):
-                Object.update(obj, val)
-            else:
-                Object.update(obj, vars(val))
-        if kwargs:
-            Object.update(obj, kwargs)
 
-    @staticmethod
-    def copy(obj):
-        "return shallow copy of the object."
-        oobj = type(obj)()
-        Object.update(oobj, obj.__dict__.copy())
-        return oobj
+class Dicts:
 
-    @staticmethod
-    def deleted(obj):
+    "functions with a dictionary as the first argument"
+
+    @classmethod
+    def deleted(cls, dct):
         "check whether obj had deleted flag set."
-        return "__deleted__" in dir(obj) and obj.__deleted__
+        return "__deleted__" in dct and dct["__deleted__"]
 
-    @staticmethod
-    def difference(obj, *others):
-        "return a new object with elements that are not in the others."
-        raise NotImplementedError
-
-    @staticmethod
-    def difference_update(obj, *others):
-        "update the object, removing elements found in others."
-        raise NotImplementedError
-
-    @staticmethod
-    def discard(obj):
-        "remove an element from a object if it is a member."
-        raise NotImplementedError
-
-    @staticmethod
-    def edit(obj, setter={}, skip=False):
+    @classmethod
+    def edit(cls, dct, setter=None, skip=False):
         "update object with dict."
-        for key, val in Object.items(setter):
+        if setter is None:
+            setter = {}
+        for key, val in setter.items():
             if skip and val == "":
                 continue
-            Object.typed(obj, key, val)
+            cls.typed(dct, key, val)
 
-    @staticmethod
-    def fmt(obj, args=[], skip=[], plain=False, empty=False):
+    @classmethod
+    def fmt(cls, dct, args=None, skip=None, plain=False, empty=False):
         "format object info printable string."
+        if args is None:
+            args = list(dct.keys())
         if args == []:
-            args = list(obj.__dict__.keys())
-        if args == []:
-            args = [x for x in dir(obj) if not x.startswith("_")]
+            args = [x for x in dct if not x.startswith("_")]
+        if skip is None:
+            skip = []
         txt = ""
         for key in args:
             if key.startswith("__"):
                 continue
             if key in skip:
                 continue
-            value = getattr(obj, key, None)
+            value = dct.get(key, None)
             if value is None:
                 continue
-            if not empty and value == "":
+            if not empty and not value:
                 continue
             if plain:
                 txt += f"{value} "
@@ -124,126 +93,38 @@ class Object:
             elif isinstance(value, str):
                 txt += f'{key}="{value}" '
             else:
-                txt += f"{key}={Object.cls(value)}({Object.fmt(value)}) "
+                txt += f"{key}={Methods.clz(value)}({value!s}) "
         if txt == "":
             txt = "{}"
         return txt.strip()
 
-    @staticmethod
-    def fqn(obj):
-        "full qualified name."
-        kin = str(type(obj)).split()[-1][1:-2]
-        if kin == "type":
-            kin = f"{obj.__module__}.{obj.__name__}"
-        return kin
+    @classmethod
+    def isempty(cls, dct):
+        "check if all keys heve empty value."
+        return all(not dct.get(key) for key in dct)
 
-    @staticmethod
-    def fromkeys(obj, keyz, value=None):
-        "create a new object with keys from iterable and values set to value/"
-        return obj.__dict__.fromkeys(keyz, value)
+    @classmethod
+    def exists(cls, dct, key):
+        "return default if key doesn't exists"
+        return dct.get(key, False)
 
-    @staticmethod
-    def get(obj, key, default=None):
-        "return value for key if key is in the object, otherwise return default."
-        return obj.__dict__.get(key, default)
-
-    @staticmethod
-    def ident(obj):
-        "return ident string for object."
-        return j(Object.fqn(obj), *str(datetime.datetime.now()).split())
-
-    @staticmethod
-    def intersection(obj, *others):
-        "return a new object with elements common to all others."
-        raise NotImplementedError
-
-    @staticmethod
-    def intersection_update(obj, *others):
-        "update the object, keeping only elements found in it and all others."
-        raise NotImplementedError
-
-    @staticmethod
-    def isdisjoint(obj, other):
-        "return True if two objects have a null intersection."
-        raise NotImplementedError
-
-    @staticmethod
-    def isubset(obj, other):
-        "report whether another object contains this object's keys."
-        raise NotImplementedError
-
-    @staticmethod
-    def isuperset(obj, other):
-        "report whether this object contains another object's keys."
-        raise NotImplementedError
-
-    @staticmethod
-    def items(obj):
-        "object's key,value pairs."
-        if isinstance(obj, type):
-            return [(x, getattr(obj, x)) for x in dir(obj) if not x.startswith("_")]
-        if isinstance(obj, dict):
-            return obj.items()
-        if isinstance(obj, types.MappingProxyType):
-            return obj.items()
-        return obj.__dict__.items()
-
-    @staticmethod
-    def keys(obj):
-        "object's keys."
-        if isinstance(obj, dict):
-            return obj.keys()
-        if isinstance(obj, types.MappingProxyType):
-            return obj.keys()
-        return obj.__dict__.keys()
-
-    @staticmethod
-    def merge(obj, obj2):
-        "skip emoty values."
-        for key, value in Object.items(obj2):
-            if not value and getattr(obj, key, False):
-                continue
-            setattr(obj, key, value)
-
-    @staticmethod
-    def notset(obj, obj2):
+    @classmethod
+    def notset(cls, dct1, dct2):
         "only set if not set."
-        for key, value in Object.items(obj2):
-            if getattr(obj, key, False):
+        for key, value in dct2.items():
+            if dct1.get(key, False):
                 continue
             if value:
-                setattr(obj, key, value)
+                dct1[key] = value
 
-    @staticmethod
-    def pop(obj, key, default=None):
-        "remove key from object and return it's value. return default or KeyError."
-        return obj.__dict__.pop(key, default)
-
-    @staticmethod
-    def popitem(obj):
-        "remove and return (key, value) pair."
-        return obj.__dict__.popitem()
-
-    @staticmethod
-    def reduce(obj):
-        "return dict with values setted attributes."
-        result = {}
-        for key, value in Object.items(obj):
-            if value:
-                result[key] = value
-        return result
-
-    @staticmethod
-    def remove(obj, other):
-        "remove an element from an object."
-        raise NotImplementedError
-
-    @staticmethod
-    def search(obj, selector={}, matching=False):
+    @classmethod
+    def search(cls, dct, selector=None, matching=False):
         "check whether object matches search criteria."
+        if selector is None:
+            return False
         res = False
-        for key, value in Object.items(selector):
-            val = getattr(obj, key, None)
+        for key, value in selector.items():
+            val = dct.get(key, None)
             if not val:
                 res = False
                 break
@@ -256,100 +137,164 @@ class Object:
             res = True
         return res
 
-    @staticmethod
-    def skip(obj, chars="_"):
-        "skip keys containing chars."
-        res = Base()
-        for key, value in Object.items(obj):
+    @classmethod
+    def skip(cls, dct, char=None):
+        "skip class keys containing chars."
+        if char is None:
+            char = "_"
+        res = {}
+        for key in dct:
+            if char in key:
+                continue
+            value = dct.get(key, None)
+            if not value:
+                continue
             if isinstance(value, types.MethodType):
                 continue
-            donext = False
-            for char in chars:
-                if char in key:
-                    donext = True
-            if donext:
-                continue
-            setattr(res, key, value)
+            res[key] = value
         return res
 
-    @staticmethod
-    def symmetric_difference(obj, other):
-        "return a new  object with elements in either the object or other but not both."
-        raise NotImplementedError
-
-    @staticmethod
-    def symmetric_difference_update(obj, other):
-        "update the object, keeping only elements found in either object, but not in both."
-        raise NotImplementedError
-
-    @staticmethod
-    def typed(obj, key, val):
+    @classmethod
+    def typed(cls, dct, key, val):
         "assign proper types."
-        if not val:
+        if dct is None or not val:
             return
         if val in ["True", "true", True]:
-            return setattr(obj, key, True)
+            dct[key] = True
+            return
         if val in ["False", "false", False]:
-            return setattr(obj, key, False)
+            dct[key] = False
+            return
         try:
-            return setattr(obj, key, int(val))
+            dct[key] = int(val)
+            return
         except ValueError:
             pass
         try:
-            return setattr(obj, key, float(val))
+            dct[key] = float(val)
+            return
         except ValueError:
             pass
-        setattr(obj, key, val)
+        dct[key] = val
 
-    @staticmethod
-    def union(obj, *others):
-        "return a new object with elements from the object and all others."
-        raise NotImplementedError
+    @classmethod
+    def uppers(cls, dct):
+        "return key in value."
+        result = ""
+        for key, value in dct.items():
+            if key.startswith("_"):
+                continue
+            if isinstance(value, bool) and value:
+                result += " "+ key.upper()
+        return result.strip()
 
-    @staticmethod
-    def update(obj, data, empty=True):
-        "update object,"
+
+class Methods:
+
+    "functions with an object as the first argument"
+
+    @classmethod
+    def clsname(cls, obj):
+        "class name of an object."
         if isinstance(obj, type):
-            if isinstance(data, type):
-                for key in dir(data):
-                    if '_' in key:
-                        continue
-                    value = getattr(data, key, None)
-                    if value:
-                        setattr(obj, key, value)
-            else:
-                for key, value in Object.items(data):
-                    setattr(obj, key, value)
-        elif isinstance(obj, dict):
-            if isinstance(data, dict):
-                obj.update(data)
-            else:
-                obj.update(data.__dict__)
-        elif isinstance(obj.__dict__, types.MappingProxyType):
-            for key, value in data.items():
-                setattr(obj, key, value)
-        elif isinstance(data, dict):
-            obj.__dict__.update(data)
+            return obj.__name__
+        if "__self__" in dir(obj):
+            return obj.__self__.__class__.__name__
+        return obj.__class__.__name__
+
+    @classmethod
+    def clz(cls, obj):
+        "return class name of an object."
+        return cls.fqn(obj).split(".")[-1]
+
+    @classmethod
+    def fmt(cls, obj, **kwargs):
+        "return formatted string in key=value pairs."
+        return Dicts.fmt(vars(obj), **kwargs)
+
+    @classmethod
+    def fqn(cls, obj):
+        "full qualified name."
+        if "__qualname__" in dir(obj):
+            kin = obj.__qualname__
         else:
-            obj.__dict__.update(data.__dict__)
+            kin = str(type(obj)).split()[-1][1:-2]
+        if kin == "type":
+            kin = f"{obj.__module__}.{obj.__name__}"
+        return kin
 
-    @staticmethod
-    def values(obj):
-        "object's values."
-        if isinstance(obj, type):
-            return [getattr(obj, x) for x in dir(obj) if not x.startswith("_")]
-        if isinstance(obj, dict):
-            return obj.values()
-        if isinstance(obj.__dict__, types.MappingProxyType):
-            res = []
-            for key in obj.__dict__:
-                res.append(obj[key])
-            return res
-        return obj.__dict__.values()
+    @classmethod
+    def funcname(cls, obj):
+        "return function name."
+        try:
+            return obj.__name__
+        except AttributeError:
+            return ""
+
+    @classmethod
+    def getname(cls, obj):
+        "string of function/method."
+        if inspect.ismethod(obj):
+            return f"{cls.clsname(obj)}.{obj.__name__}"
+        if inspect.isfunction(obj):
+            return repr(obj).split()[1]
+        return repr(obj)
+
+    @classmethod
+    def modname(cls, obj):
+        "return package name of an object."
+        return obj.__module__.split(".")[-1]
+
+    @classmethod
+    def pkgname(cls, obj):
+        "return package name of an object."
+        return obj.__module__.split(".", maxsplit=1)[0]
+
+    @classmethod
+    def skip(cls, obj, char=None):
+        "return values with keys don't contain an underscore."
+        return Dicts.skip(vars(obj), char)
+
+    @classmethod
+    def todict(cls, obj):
+        "convert object to dictionary."
+        res = {}
+        for key in dir(obj):
+            if key.startswith("_"):
+                continue
+            res[key] = getattr(obj, key)
+        return res
+
+    @classmethod
+    def typed(cls, obj, key, value):
+        "set typed values on the object."
+        try:
+            obj = vars(obj)
+        except TypeError:
+            pass
+        Dicts.typed(obj, key, value)
+
+    @classmethod
+    def update(cls, obj, data):
+        "update object with a dict."
+        for key, value in data.items():
+            setattr(obj, key, value)
+
+    @classmethod
+    def uppers(cls, obj):
+        "return keys if value."
+        return Dicts.uppers(vars(obj))
+
+    @classmethod
+    def where(cls, obj):
+        "path where object is defined."
+        return d(inspect.getfile(obj))
 
 
 def __dir__():
     return (
-        'Base',
+        'Data',
+        'Dicts',
+        'Methods',
         'Object'
     )

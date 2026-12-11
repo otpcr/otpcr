@@ -1,55 +1,86 @@
 # This file is placed in the Public Domain.
 
 
-"event handling"
+"only the message"
 
 
-import threading
+from .objects import Data, Methods
+from .utility import Event
 
 
-from .brokers import Broker
-from .objects import Base
+class Message(Data):
 
-
-class Message(Base):
+    "message as an event"
 
     def __init__(self):
         super().__init__()
-        self._ready = threading.Event()
+        self._ready = Event()
         self._thr = None
         self.args = []
-        self.channel = ""
         self.cmd = ""
         self.index = 0
-        self.kind = "event"
+        self.kind = "message"
         self.orig = ""
+        self.rest = ""
         self.result = []
         self.text = ""
 
-    def display(self):
-        "print results."
-        Broker.display(self)
+    def __iter__(self):
+        return iter(self.__dict__)
 
-    def ok(self, txt=""):
+    def iface(self, text):
+        "show interface."
+        self.reply(f"{self.cmd} {text}")
+
+    def isready(self):
+        "see if message is processed."
+        return self._ready.is_set()
+
+    def ok(self, text=""):
         "print ok response."
-        self.reply(f"ok {txt}".strip())
+        self.reply(f"ok {text}".strip())
+
+    def parse(self):
+        "parse message."
+        try:
+            self.cmd, *self.args = self.text.split()
+            self.rest = " ".join(self.args)
+            return True
+        except ValueError:
+            return False
 
     def ready(self):
-        "flag message as ready."
+        "flag msg as ready."
         self._ready.set()
 
     def reply(self, text):
         "add text to result."
         self.result.append(text)
 
+    def thread(self, thr):
+        "set running thread."
+        self._thr = thr
+
     def wait(self, timeout=0.0):
         "wait for completion."
-        self._ready.wait(timeout or None)
         if self._thr:
             self._thr.join(timeout or None)
+        self._ready.wait(timeout or None)
+
+
+class Command(Message):
+
+    "a command"
+
+    def __init__(self, **kwargs):
+        super().__init__()
+        if kwargs:
+            Methods.update(self, kwargs)
+        self.kind = "command"
 
 
 def __dir__():
     return (
+        'Command',
         'Message'
     )

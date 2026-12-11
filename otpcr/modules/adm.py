@@ -5,55 +5,58 @@
 
 
 import inspect
-import os
 
 
-from otpcr.defines import Commands, Json, Main, Mods, Utils, Workdir, d, j
+from otpcr.defines import MD5, Commands, JSON, Main, Mods, Methods, Utils
+from otpcr.utility import d
 
 
-dumps = Json.dumps
-
-
-def srv(event):
+def srv(msg):
     "generate systemd service file."
     import getpass
     name = getpass.getuser()
-    event.reply(SYSTEMD % (
-                           Main.name.upper(),
-                           name,
-                           name,
-                           name,
-                           Main.name
-                          ))
+    msg.reply(SYSTEMD % (
+        Main.name.upper(),
+        name,
+        name,
+        name,
+        Main.name
+    ))
 
 
-def tbl(event):
+def tbl(msg):
     "create table."
     core = {}
     md5s = {}
-    for name, module in Mods.all():
-        md5s[name] = Utils.md5(module.__file__)
-        Commands.scan(module)
-    corepath = d(inspect.getsourcefile(Commands))
-    for path in os.listdir(corepath):
-        if path.startswith("__") or not path.endswith(".py") or "statics" in path:
-            continue
-        name = path[:-3]
-        core[name] = Utils.md5(j(corepath, path))
-    event.reply("# This file is placed in the Public Domain.")
-    event.reply("\n")
-    event.reply('"tables"')
-    event.reply("\n")
-    event.reply(f"NAMES = {dumps(Commands.names, indent=4, sort_keys=True)}")
-    event.reply("\n")
-    event.reply(f"CORE = {dumps(core, indent=4, sort_keys=True)}")
-    event.reply("\n")
-    event.reply(f"MD5 = {dumps(md5s, indent=4, sort_keys=True)}")
-
-
-def wdr(event):
-    "show working directory."
-    event.reply(Workdir.workdir())
+    Commands.names = {}
+    if Main.mods:
+        for name in Utils.spl(Main.mods):
+            module = Mods.get(name, True)
+            if not module:
+                continue
+            if not module.__file__:
+                continue
+            md5s[name] = MD5.md5(module.__file__)
+            for cmd in Commands.scan(module):
+                Commands.names[Methods.getname(cmd)] = cmd.__module__.split(".")[-1]
+    corepath = d(str(inspect.getsourcefile(Mods)))
+    MD5.createmd5(corepath, core)
+    msg.reply("# This file is placed in the Public Domain.")
+    msg.reply("\n")
+    msg.reply('"tables"')
+    msg.reply("\n")
+    msg.reply(f"CORE = {JSON.dumps(core, indent=4, sort_keys=True)}")
+    msg.reply("\n")
+    msg.reply(f"MODULES = {JSON.dumps(md5s, indent=4, sort_keys=True)}")
+    msg.reply("\n")
+    msg.reply(f"NAMES = {JSON.dumps(Commands.names, indent=4, sort_keys=True)}")
+    msg.reply("\n")
+    msg.reply("def __dir__():")
+    msg.reply("    return (")
+    msg.reply("        'CORE',")
+    msg.reply("        'MODULES',")
+    msg.reply("        'NAMES'")
+    msg.reply("    )")
 
 
 SYSTEMD = """[Unit]

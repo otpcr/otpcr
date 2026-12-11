@@ -1,10 +1,9 @@
 # This file is placed in the Public Domain.
 
 
-"udp to irc relay"
+"UDP to IRC relay"
 
 
-import logging
 import select
 import socket
 import sys
@@ -12,42 +11,56 @@ import threading
 import time
 
 
-from otpcr.defines import Base, Broker, Disk, Main, Thread
+from otpcr.defines import Fleet, Log, Main, Object, Task
+
+
+logger = Log(__name__)
 
 
 def init():
-    relay = UDP()
-    relay.start()
-    logging.warning("http://%s:%s", Config.host, Config.port)
-    return relay
+    "initialize udp module."
+    listener = UDP()
+    listener.start()
+    logger.warning("http://%s:%s", Cfg.host, Cfg.port)
+    return listener
 
 
-class Config(Base):
+class Cfg(Object):
 
+    "Configuration"
+
+    addr = ""
     host = "localhost"
     port = 5500
 
 
-class UDP(Base):
+class UDP(Object):
+
+    "UDP listener"
 
     def __init__(self):
-        super().__init__()
+        Object.__init__(self)
         self.stopped = False
         self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self._sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self._sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
-        self._sock.setblocking(1)
+        self._sock.setblocking(True)
         self._starttime = time.time()
         self.ready = threading.Event()
 
-    def output(self, txt, addr=None):
-        if addr:
-            Config.addr = addr
-        Broker.announce(txt.replace("\00", ""))
+    def exit(self):
+        "quit UDP listener."
+        self.stopped = True
+        self._sock.settimeout(0.01)
+        self._sock.sendto(
+                          bytes("exit", "utf-8"),
+                          (Cfg.host, Cfg.port)
+                         )
 
     def loop(self):
+        "udp loop."
         try:
-            self._sock.bind((Config.host, Config.port))
+            self._sock.bind((Cfg.host, Cfg.port))
         except socket.gaierror:
             return
         self.ready.set()
@@ -60,29 +73,29 @@ class UDP(Base):
                 break
             self.output(data, addr)
 
-    def exit(self):
-        self.stopped = True
-        self._sock.settimeout(0.01)
-        self._sock.sendto(
-                          bytes("exit", "utf-8"),
-                          (Config.host, Config.port)
-                         )
+    def output(self, txt, addr=None):
+        "announce to clients."
+        if addr:
+            Cfg.addr = addr
+        Fleet.announce(txt.replace("\00", ""))
 
     def start(self):
-        Disk.read(Config, "udp", "config")
-        Thread.launch(self.loop)
+        "start UDP listener."
+        Task.start(self.loop)
+
+    @classmethod
+    def toudp(cls, host, port, txt):
+        "send text to UDP relay."
+        if Main.debug:
+            return
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.sendto(bytes(txt.strip(), "utf-8"), (host, port))
 
 
-def toudp(host, port, txt):
-    if Main.debug:
-        return
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    sock.sendto(bytes(txt.strip(), "utf-8"), (host, port))
-
-
-def udp(event):
-    if event.rest:
-        toudp(Config.host, Config.port, event.rest)
+def udp(msg):
+    "senf text to UDP relay."
+    if msg.rest:
+        UDP.toudp(Cfg.host, Cfg.port, msg.rest)
         return
     if not select.select(
                          [sys.stdin, ],
@@ -90,10 +103,10 @@ def udp(event):
                          [],
                          0.0
                         )[0]:
-        event.reply("udp <text>")
+        msg.iface("<text>")
         return
     size = 0
-    while 1:
+    while True:
         try:
             (inp, _out, err) = select.select(
                                              [sys.stdin,],
@@ -111,6 +124,6 @@ def udp(event):
                 stop = True
                 break
             size += len(txt)
-            toudp(Config.host, Config.port, txt)
+            UDP.toudp(Cfg.host, Cfg.port, txt)
         if stop:
             break

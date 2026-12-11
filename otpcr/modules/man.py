@@ -3,245 +3,221 @@
 
 """**NAME**
 
-| ``%s`` - %s
-|
+::
+
+    %s - %s
 
 
 **SYNOPSIS**
 
+::
 
-| ``%s [-c|d|h|s] [-a] [-v] [-u] [-l level] [-m m1,m2] [-w] [--wdr]``
-| ``%s [cmd] [arg=val] [arg==val]
+    %s [options] [cmd] [key=val] [key==val] [key-=val] [arguments]
+
 
 **DESCRIPTION**
 
-``%s`` has all you need to program a unix cli program, such as disk
-perisistence for configuration files, event handler to handle the
-client/server connection, bork on exit for have an early exit, etc.
 
-``%s`` contains python3 code to program objects in a functional way.
-it provides an "clean namespace" Object class that only has dunder
-objects, so the namespace is not cluttered with method names. This
-makes storing and reading to/from json possible.
+::
 
-``%s`` is a python3 IRC bot, it can connect to IRC, fetch and
-display RSS feeds, take todo notes, keep a shopping list and log
-text. You can run it under systemd for 24/7 presence in a IRC channel.
+    %s has all you need to program a unix cli program, such as disk
+    perisistence for configuration files, msg handler to handle the
+    client/server connection, bork on exit for have an early exit, etc.
 
-``%s`` is Public Domain.
+    %s contains python3 code to program objects in a functional way.
+    it provides an "clean namespace" Methods class that only has dunder
+    objects, so the namespace is not cluttered with method names. This
+    makes storing and reading to/from json possible.
+
+    %s is a python3 IRC bot, it can connect to IRC, fetch and
+    display RSS feeds, take todo notes, keep a shopping list and log
+    text. You can run it under systemd for 24/7 presence in a IRC channel.
+
+    %s is Public Domain.
 
 
 **INSTALL**
 
+::
 
-installation is done with pipx
+    $ pipx install %s
+    $ pipx ensurepath
 
-| ``$ pipx install %s``
-| ``$ pipx ensurepath``
-|
-| <new terminal>
-|
-| ``$ %s -x srv > %s.service``
-| ``$ sudo mv %s.service /etc/systemd/system/``
-| ``$ sudo systemctl enable %s --now``
-|
-| joins ``#%s`` on localhost
-|
+    <new terminal>
+
+    $ %s --admin srv > %s.service
+    $ sudo mv %s.service /etc/systemd/system/
+    $ sudo systemctl enable %s --now
+
+    joins ``#%s`` on localhost
 
 
 **USAGE**
 
+::
 
-use ``%s`` to control the program, default it does nothing
+    $ %s -h
 
-| ``$ %s``
-| ``$``
-|
+    usage: %s [options] [cmd] [key=val] [key==val] [key-=val] [arguments]
 
-the -h option will show you possible options
+    %s
 
+    options:
+      -h, --help         show this help message and exit
+      -c, --console      start a console.
+      -d, --daemon       run as background daemon.
+      -s, --service      run as service.
 
-| ``$ %s -h``
-| usage: %s [-c|d|h|s] [-a] [-v] [-u] [-l level] [-m m1,m2] [-w] [--wdr]
-|        %s [cmd] [arg=val] [arg==val]
-|
-| NIXT
-|
-| options:
-|  -h, --help         show this help message and exit
-|  -c, --console      run as console.
-|  -d, --daemon       run as background daemon.
-|  -s, --service      run as service.
-|
-|  -a, --all          load all modules.
-|  -l, --level level  set loglevel.
-|  -m, --mods m1,m2   modules to load.
-|  -v, --verbose      enable verbose.
-|  -w, --wait         wait for services to start.
-|  -u, --user         use local mods directory.
-|
-|  --default DEFAULT  use default values.
-|  --wdr wdr          set working directory.
-|
-| use "%s cmd" for a list of commands.
-|
+      -a, --all          load all modules.
+      -l, --level level  set loglevel.
+      -v, --verbose      enable verbose.
+      -w, --wait         wait for services to start.
 
-see list of commands
+      -m, --mods m1,m2   modules to load.
+      -p, --path path    path to modules directory.
 
-| ``$ %s cmd``
-| ``cfg,cmd,dne,dpl,err,exp,imp,log,mod,mre,nme,``
-| ``pwd,rem,req,res,rss,srv,syn,tdo,thr,upt``
-|
+      --admin            enable admin mode.
+      --scanner          do full modules scan on boot.
+      --wdr WDR          set modules directory.
 
-start console
-
-| ``$ %s -c``
-|
-
-start console and run irc and rss clients
-
-| ``$ %s -c mods=irc,rss``
-|
-
-list available modules
-
-| ``$ %s mod``
-| ``err,flt,fnd,irc,llm,log,mbx,mdl,mod,req,rss,``
-| ``rst,slg,tdo,thr,tmr,udp,upt``
-|
-
-start daemon
-
-| ``$ %s -d``
-| ``$``
-|
-
-start service
-
-| ``$ %s -s``
-| ``<runs until ctrl-c>``
-|
+    use "otpcr cmd" for a list of commands.
 
 
 **COMMANDS**
 
+::
 
-here is a list of available commands
+    atr - show attributes
+    cfg - irc configuration
+    cmd - commands
+    dis - show deaths by disease
+    dne - flag a todo as done
+    dpl - sets display items
+    eml - show emails
+    err - show errors
+    exp - export opml (stdout)
+    fie - show fields of an object
+    flt - show bots in fleet
+    fnd - locate objects
+    imp - import opml
+    log - log text
+    lou - enable loud mode
+    man - create manual page
+    mbx - import mailbox
+    mod - show available modules
+    nme - set name of a feed
+    now - show genocide stats of today
+    pth - show path to website on disk
+    pwd - sasl nickserv name/pass
+    rem - removes a rss feed
+    req - request to the prosecutor
+    res - restore objects
+    rss - add a feed
+    sil - enable silent mode
+    srv - create service file
+    syn - sync rss feeds
+    tbl - create table module
+    tdo - add todo item
+    tsk - show running tasks
+    tmr - timers
+    udp - send udp packet to udp/irc relay
+    upt - show uptime
+    ver - version
+    wdr - show working directory
+    wsd - show wisdom
 
-| ``cfg`` - irc configuration
-| ``cmd`` - commands
-| ``dpl`` - sets display items
-| ``err`` - show errors
-| ``exp`` - export opml (stdout)
-| ``imp`` - import opml
-| ``log`` - log text
-| ``mre`` - display cached output
-| ``pwd`` - sasl nickserv name/pass
-| ``rem`` - removes a rss feed
-| ``res`` - restore deleted feeds
-| ``rss`` - add a feed
-| ``syn`` - sync rss feeds
-| ``tdo`` - add todo item
-| ``thr`` - show running threads
-| ``upt`` - show uptime
-|
 
 **CONFIGURATION**
 
+::
 
-irc
+    irc
 
-| ``$ %s cfg irc server=<server>``
-| ``$ %s cfg irc hannel=<channel>``
-| ``$ %s cfg irc nick=<nick>``
-|
+    $ %s cfg irc server=<server>
+    $ %s cfg irc hannel=<channel>
+    $ %s cfg irc nick=<nick>
 
-sasl
+    sasl
 
-| ``$ %s pwd <nsnick> <nspass>``
-| ``$ %s cfg irc password=<frompwd>``
-|
+    $ %s pwd <nsnick> <nspass>
+    $ %s cfg irc password=<frompwd>
 
-rss
 
-| ``$ %s rss <url>``
-| ``$ %s dpl <url> <item1,item2>``
-| ``$ %s rem <url>``
-| ``$ %s nme <url> <name>``
-|
+    rss
 
-opml
+    $ %s rss <url>
+    $ %s dpl <url> <item1,item2>
+    $ %s rem <url>
+    $ %s nme <url> <name>
 
-| ``$ %s exp``
-| ``$ %s imp <filename>``
-|
+    opml
+
+    $ %s exp
+    $ %s imp <filename>
 
 
 **PROGRAMMING**
 
-| %s has it's user modules in the ~/.%s/mods directory so for a
-| hello world command you would  edit a file in ~/.%s/mods/hello.py
-| and add the following
-|
-
 ::
 
-    def hello(event):
-        event.reply("hello world !!")
+    %s has it's user modules in the ~/.%s/mods directory, for a hello world
+    command you would edit a file in ~/.%s/mods/hello.py and add the following
+
+        def hello(msg):
+            msg.reply("hello world !!")
+
+    typing the hello command would result into a nice hello world !!
+
+        $ %s hello
+        hello world !!
 
 
-|
-| typing the hello command would result into a nice hello world !!
-|
-
-::
-
-    $ %s hello
-    hello world !!
-
-
-|
-| commands run in their own thread and the program borks on exit to enable a
-| short debug cycle, output gets flushed on print so exceptions appear in the
-| systemd logs. modules can contain your own written python3 code.
-|
+    commands run in their own thread and the program borks on exit to enable a
+    short debug cycle, output gets flushed on print so exceptions appear in the
+    systemd logs. modules can contain your own written python3 code.
 
 
 **FILES**
 
-|
-| ``~/.%s``
-| ``~/.local/bin/%s``
-| ``~/.local/share/pipx/venvs/%s/*``
-|
+::
+
+    ~/.%s
+    ~/.local/bin/%s
+   `~/.local/share/pipx/venvs/%s/*
+
 
 **AUTHOR**
 
-|
-| ``%s`` <``%s``>
-|
+::
+
+    %s <%s>
+
 
 **COPYRIGHT**
 
-|
-| ``%s`` is Public Domain.
-|
-"""
+::
+
+    %s is Public Domain."""
 
 
-def man(event):
-    args = event.args
+def man(msg):
+    "create manual."
+    args = msg.args
     try:
         name, email, author = args[0], args[1], " ".join(args[2:])
     except (ValueError, IndexError):
-        event.reply("man <name> <email> <author>")
+        msg.iface("<name> <email> <author>")
         return
-    event.reply(__doc__ % (
+    msg.reply(__doc__ % (
         name,
         name.upper(),
-        *(name,) * 2,
+        *(name,) * 1,
         *(name.upper(),) * 4,
-        *(name,) * 36,
+        *(name,) * 8,
+        name.upper(),
+        *(name,) * 11,
+        name.upper(),
+        *(name,) * 6,
         author,
         email,
         name.upper()

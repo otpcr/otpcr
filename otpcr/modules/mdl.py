@@ -1,31 +1,36 @@
 # This file is placed in the Public Domain.
 
 
-"otpcr model of the netherlands since 4 march 2019."
+"genocide model of the netherlands since 4 march 2019."
 
 
 import datetime
-import logging
 import time
 
 
-from otpcr.defines import Base, Broker, Message, Object, Repeater, Time
+from typing import Dict
+
+
+from otpcr.defines import Fleet, Log, Message, Repeater, Time
+
+
+logger = Log(__name__)
 
 
 def init():
-    for key in Object.keys(oorzaken):
+    "start of genocide model."
+    for key in oorzaken:
         if "Psych" not in key:
             continue
-        val = getattr(oorzaken, key, None)
+        val = oorzaken.get(key, None)
         if val and int(val) > 10000:
-            evt = Message()
-            evt.txt = ""
-            evt.rest = key
+            msg = Message()
+            msg.text = ""
+            msg.rest = key
             sec = seconds(val)
-            name = aliases.get(key)
-            repeater = Repeater(sec, cbstats, evt, thrname=name)
-            repeater.start()
-            logging.warning("since %s", Time.elapsed(time.time()-STARTTIME))
+            Repeater.add(sec, cb_stats, msg)
+    Repeater.start()
+    logger.info("%s %s", Time.elapsed(time.time()-STARTTIME), SOURCE)
 
 
 DAY = 24*60*60
@@ -55,11 +60,11 @@ aliases["Zwangerschap"] = "pregnancy"
 aliases["Suicide"] = "suicide"
 
 
-demo = Base()
-demo.gehandicapten = 2000000
-demo.ggz = 800000
-demo.population = 17440000
-demo.part = 7000000000 / demo.population
+demo = {}
+demo["gehandicapten"] = 2000000
+demo["ggz"] = 800000
+demo["population"] = 17440000
+demo["part"] = int(7000000000 / demo["population"])
 
 
 jaar = {}
@@ -71,6 +76,7 @@ jaar["totaal"] = 168678
 
 
 def getalias(txt):
+    "return aliased name."
     result = ""
     for key, value in aliases.items():
         if txt.lower() in key.lower():
@@ -80,84 +86,83 @@ def getalias(txt):
 
 
 def getday():
-    day = datetime.datetime.now()
+    "get midnite timestamp."
+    day = datetime.datetime.now(tz=None)
     day = day.replace(hour=0, minute=0, second=0, microsecond=0)
     return day.timestamp()
 
 
 def getnr(nme):
-    for k in Object.keys(oorzaken):
-        if nme.lower() in k.lower():
-            return int(getattr(oorzaken, k))
+    "return number of cases."
+    for key in oorzaken:
+        if nme.lower() in key.lower():
+            return int(oorzaken.get(key))
     return 0
 
 
 def seconds(nrs):
+    "return number of seconds."
     if not nrs:
         return nrs
-    return 60*60*24*365 / float(nrs)
+    return int(60*60*24*365 / float(nrs))
 
 
 def iswanted(k, line):
-    for word in line:
-        if word in k:
-            return True
-    return False
+    "see whether a key is in a line of text."
+    return any(word in k for word in line)
 
 
 def daily():
-    while 1:
+    "run daily."
+    while True:
         time.sleep(24*60*60)
-        evt = Message()
-        cbnow(evt)
+        msg = Message()
+        cb_now(msg)
 
 
 def hourly():
-    while 1:
+    "run hourly."
+    while True:
         time.sleep(60*60)
-        evt = Message()
-        cbnow(evt)
+        msg = Message()
+        cb_now(msg)
 
 
-def cbnow(evt):
+def cb_now(msg):
+    "callback for current status."
     delta = time.time() - STARTTIME
     txt = Time.elapsed(delta) + " "
-    for nme in sorted(Object.keys(oorzaken), key=lambda x: seconds(getnr(x))):
+    for nme in sorted(oorzaken.keys(), key=lambda x: seconds(getnr(x))):
         needed = seconds(getnr(nme))
         if needed > 60*60:
             continue
         nrtimes = int(delta/needed)
         txt += f"{getalias(nme)} {nrtimes} | "
     txt += SOURCE
-    Broker.announce(txt)
+    Fleet.announce(txt)
 
 
-def cbstats(evt):
-    nme = evt.rest or "Psych"
+def cb_stats(msg):
+    "callback for current statistics."
+    nme = msg.rest or "Psych"
     needed = seconds(getnr(nme))
     if needed:
         delta = time.time() - STARTTIME
         nrtimes = int(delta/needed)
         nryear = int(YEAR/needed)
         nrday = int(DAY/needed)
-        delta2 = time.time() - getday()
-        thisday = int(delta2/needed)
-        txt = "%s %s #%s (%s/%s/%s) every %s" % (
-            Time.elapsed(delta),
-            getalias(nme).upper(),
-            nrtimes,
-            thisday,
-            nrday,
-            nryear,
-            Time.elapsed(needed)
-        )
-        Broker.announce(txt)
+        elapsed = Time.elapsed(delta)
+        alias = getalias(nme).upper()
+        need = Time.elapsed(needed)
+        txt = f"{elapsed} {alias} ({nrtimes}/{nrday}/{nryear}) every {need}"
+        Fleet.announce(txt)
 
 
-def dis(event):
+def dis(msg):
+    "show disease numbers."
     delta = time.time() - STARTTIME
     txt = Time.elapsed(delta) + " "
-    for nme in sorted(Object.keys(oorzaken), key=lambda x: seconds(getnr(x))):
+    for nme in sorted(oorzaken.keys(), key=lambda x: seconds(getnr(x))):
         needed = seconds(getnr(nme))
         if needed > 60*60:
             continue
@@ -165,28 +170,23 @@ def dis(event):
         pertime = Time.elapsed(needed)
         txt += f"{getalias(nme)} {nrtimes} ({pertime}) | "
     txt += SOURCE
-    event.reply(txt)
+    msg.reply(txt)
 
 
-def now(event):
-    nme = event.rest or "Psych"
+def now(msg):
+    "show current status."
+    nme = msg.rest or "Psych"
     needed = seconds(getnr(nme))
     if needed:
         delta = time.time() - STARTTIME
         nrtimes = int(delta/needed)
         nryear = int(YEAR/needed)
         nrday = int(DAY/needed)
-        thisday = int(DAY % needed)
-        txt = "%s %s #%s (%s/%s/%s) every %s" % (
-            Time.elapsed(delta),
-            getalias(nme).upper(),
-            nrtimes,
-            thisday,
-            nrday,
-            nryear,
-            Time.elapsed(needed)
-        )
-        event.reply(txt)
+        elapsed = Time.elapsed(delta)
+        alias = getalias(nme).upper()
+        need = Time.elapsed(needed)
+        txt = f"{elapsed} {alias} ({nrtimes}/{nrday}/{nryear}) every {need}"
+        msg.reply(txt)
 
 
 oor = """"Totaal onderliggende doodsoorzaken (aantal)";
@@ -283,7 +283,7 @@ oor = """"Totaal onderliggende doodsoorzaken (aantal)";
          "17 Uitwendige doodsoorzaken/17.5 Overige uitwendige doodsoorzaken (aantal)";
          "18 COVID-19 (Coronavirus ziekte 19)/18 Totaal COVID-19 (Coronavirus 19) (aantal)";
          "18 COVID-19 (Coronavirus ziekte 19)/18.1 Vastgestelde COVID-19 (aantal)";
-         "18 COVID-19 (Coronavirus ziekte 19)/18.2 Vermoedelijke COVID-19 (aantal)""".split(";")
+         "18 COVID-19 (Coronavirus ziekte 19)/18.2 Vermoedelijke COVID-19 (aantal)""".split(";") # noqa: SIM905
 
 
 aantal = """
@@ -382,22 +382,22 @@ aantal = """
           20173;
           17495;
           2678
-         """.split(";")
+         """.split(";") # noqa: SIM905
 
 
-oorzaak = Base()
-Object.construct(oorzaak, zip([x.strip() for x in oor], [int(x.strip()) for x in aantal]))
-oorzaken = Base()
+oorzaak: Dict[str, int] = {}
+oorzaak.update(zip([x.strip() for x in oor], [int(x.strip()) for x in aantal]))
+oorzaken: Dict[str, int] = {}
 
 
 def boot():
+    "create model data."
     _nr = -1
-    for key in Object.keys(oorzaak):
+    for key, value in oorzaak.items():
         _nr += 1
         if _nr == 0:
             continue
-        if key.startswith('"'):
-            key = key[1:]
+        key = key.removeprefix('"')
         lines = key.split("/")
         if len(lines) > 1 and not lines[1].startswith("Totaal"):
             continue
@@ -417,7 +417,7 @@ def boot():
         atl = atl.replace("Aandoeningen v.d. ", "")
         nms = " ".join(atl.split()[1:]).capitalize()
         nms = nms.strip()
-        setattr(oorzaken, nms, aantal[_nr])
+        oorzaken[nms] = int(value)
 
 
 boot()
