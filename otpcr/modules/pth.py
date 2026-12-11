@@ -12,7 +12,7 @@ from otpcr.utility import a, e, j
 
 def pth(msg):
     "create and show path to website."
-    path = j(a(Mods.moddir("numbers")), "index.html")
+    path = j(a(Mods.moddir("monitor")), "index.html")
     if e(path):
         msg.reply(f"file://{path}")
     else:
